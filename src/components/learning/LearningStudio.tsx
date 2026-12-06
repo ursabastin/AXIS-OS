@@ -21,7 +21,10 @@ import {
   computeUnlockedModuleIds,
   evaluateModuleReadiness,
 } from "@/lib/logic/curriculum-engine";
-import { YouTubeStrictPlayer } from "@/components/learning/YouTubeStrictPlayer";
+import {
+  YouTubeStrictPlayer,
+  type VideoWindowMode,
+} from "@/components/learning/YouTubeStrictPlayer";
 import { MasteryReader } from "@/components/learning/MasteryReader";
 import { VerificationPanel } from "@/components/learning/VerificationPanel";
 import { cn, extractYouTubeVideoId } from "@/lib/utils";
@@ -62,6 +65,7 @@ export function LearningStudio({
   const [customVideoOverrides, setCustomVideoOverrides] = useState<Record<string, string>>({});
   const [videoUrlInput, setVideoUrlInput] = useState("");
   const [swapFeedback, setSwapFeedback] = useState<string | null>(null);
+  const [videoWindowMode, setVideoWindowMode] = useState<VideoWindowMode>("normal");
 
   const unlockedIds = useMemo(
     () => computeUnlockedModuleIds(UE58_LEARNING_MODULES, progressMap),
@@ -312,9 +316,17 @@ export function LearningStudio({
         ) : null}
       </div>
 
-      {/* Main Split: 8-Col Multi-Lesson Stepper + Video/Reader + Module List / 4-Col Dual Verifier */}
+      {/* Main Split: 8-Col (or 12-Col when Video Expanded) Multi-Lesson Stepper + Video/Reader / 4-Col Dual Verifier */}
       <div className={isMobile ? "space-y-5" : "grid grid-cols-12 gap-5"}>
-        <div className={isMobile ? "space-y-4" : "col-span-8 space-y-4"}>
+        <div
+          className={
+            isMobile
+              ? "space-y-4"
+              : videoWindowMode === "expanded"
+                ? "col-span-12 space-y-4"
+                : "col-span-8 space-y-4"
+          }
+        >
           {/* Inside-Module Multi-Lesson Stepper Bar */}
           <div className="rounded-card border border-border bg-surface p-3 shadow-card">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
@@ -397,9 +409,13 @@ export function LearningStudio({
               <YouTubeStrictPlayer
                 moduleId={activeLessonKey}
                 videoId={activeVideoId}
+                lessonCode={`${activeModule.id} • ${activeLesson.label}`}
+                lessonTitle={activeLesson.title}
                 startSec={activeLesson.startSec}
                 endSec={activeLesson.endSec}
                 initialMaxWatchedSec={activeLessonProgress?.maxWatchedSec ?? activeLesson.startSec}
+                windowMode={videoWindowMode}
+                onWindowModeChange={setVideoWindowMode}
                 onProgressSync={handleLessonProgressSync}
                 onPinNoteAtTimestamp={(sec) =>
                   void onCreateTimestampNote(
@@ -541,7 +557,11 @@ export function LearningStudio({
         </div>
 
         {/* Right Column: Dual Verification Gate */}
-        <div className={isMobile ? "" : "col-span-4"}>
+        <div
+          className={
+            isMobile ? "" : videoWindowMode === "expanded" ? "col-span-12" : "col-span-4"
+          }
+        >
           <VerificationPanel
             key={activeModule.id}
             module={activeModule}

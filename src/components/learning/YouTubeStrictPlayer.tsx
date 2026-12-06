@@ -3,14 +3,18 @@ import {
   AlertCircle,
   BookmarkPlus,
   Lock,
+  Maximize2,
+  Minimize2,
+  Minus,
   Pause,
   Play,
+  RectangleHorizontal,
   RotateCcw,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { evaluateAntiSkipTick, canSeekToTime, computeSegmentWatchPct } from "@/lib/logic/anti-skip";
-import { formatSeconds } from "@/lib/utils";
+import { cn, formatSeconds } from "@/lib/utils";
 
 interface YTPlayerInstance {
   playVideo: () => void;
@@ -59,6 +63,8 @@ declare global {
   }
 }
 
+export type VideoWindowMode = "minimized" | "normal" | "expanded" | "maximized";
+
 let ytApiPromise: Promise<YTNamespace> | null = null;
 
 function loadYouTubeIframeApi(): Promise<YTNamespace> {
@@ -99,10 +105,14 @@ function loadYouTubeIframeApi(): Promise<YTNamespace> {
 interface YouTubeStrictPlayerProps {
   moduleId: string;
   videoId: string;
+  lessonCode?: string;
+  lessonTitle?: string;
   startSec: number;
   /** null = full real YouTube video length resolved dynamically via player.getDuration() */
   endSec: number | null;
   initialMaxWatchedSec: number;
+  windowMode?: VideoWindowMode;
+  onWindowModeChange?: (mode: VideoWindowMode) => void;
   onProgressSync: (maxWatchedSec: number, watchPct: number, segmentCompleted: boolean) => void;
   onPinNoteAtTimestamp: (timestampSec: number) => void;
 }
@@ -110,16 +120,32 @@ interface YouTubeStrictPlayerProps {
 export function YouTubeStrictPlayer({
   moduleId,
   videoId,
+  lessonCode,
+  lessonTitle,
   startSec,
   endSec,
   initialMaxWatchedSec,
+  windowMode: controlledMode,
+  onWindowModeChange,
   onProgressSync,
   onPinNoteAtTimestamp,
 }: YouTubeStrictPlayerProps) {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const hostContainerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const onProgressSyncRef = useRef(onProgressSync);
   onProgressSyncRef.current = onProgressSync;
+
+  const [internalMode, setInternalMode] = useState<VideoWindowMode>("normal");
+  const windowMode = controlledMode ?? internalMode;
+
+  const setWindowMode = useCallback(
+    (next: VideoWindowMode) => {
+      if (onWindowModeChange) onWindowModeChange(next);
+      else setInternalMode(next);
+    },
+    [onWindowModeChange]
+  );
 
   const initialMaxRef = useRef(Math.max(startSec, initialMaxWatchedSec));
   const maxWatchedRef = useRef<number>(initialMaxRef.current);
@@ -152,6 +178,71 @@ export function YouTubeStrictPlayer({
     },
     [endSec]
   );
+
+  const exitNativeFullscreenIfActive = useCallback(() => {
+    if (typeof document !== "undefined" && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {
+        // Ignore fullscreen exit errors
+      });
+    }
+  }, []);
+
+  const handleToggleMinimize = () => {
+    exitNativeFullscreenIfActive();
+    setWindowMode(windowMode === "minimized" ? "normal" : "minimized");
+  };
+
+  const handleToggleExpand = () => {
+    exitNativeFullscreenIfActive();
+    setWindowMode(windowMode === "expanded" ? "normal" : "expanded");
+  };
+
+  const handleToggleMaximize = () => {
+    if (windowMode === "maximized") {
+      exitNativeFullscreenIfActive();
+      setWindowMode("normal");
+      return;
+    }
+    setWindowMode("maximized");
+    if (wrapperRef.current?.requestFullscreen) {
+      void wrapperRef.current.requestFullscreen().catch(() => {
+        // Fallback to fixed inset-0 full-window overlay cleanly
+      });
+    }
+  };
+
+  // Sync Escape key & browser fullscreen exit cleanly back to normal mode
+  useEffect(() => {
+    if (windowMode !== "maximized") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        exitNativeFullscreenIfActive();
+        setWindowMode("normal");
+      }
+    };
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement && windowMode === "maximized") {
+        // Keep focus overlay if user only exited OS fullscreen or cleanly return
+        setWindowMode("normal");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+    };
+  }, [windowMode, setWindowMode, exitNativeFullscreenIfActive]);
+
+  // Lock background page scroll while Maximized
+  useEffect(() => {
+    if (windowMode !== "maximized") return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [windowMode]);
 
   // Sync higher Firestore progress without tearing down YT.Player
   useEffect(() => {
@@ -364,7 +455,6 @@ export function YouTubeStrictPlayer({
         setMaxWatchedSec(evaluation.nextMaxWatchedSec);
       }
 
-      // If explicitly chapter-sliced and reached chapter end, pause cleanly
       if (endSec !== null && playing && cur >= activeEnd - 0.5) {
         player.pauseVideo();
         maxWatchedRef.current = activeEnd;
@@ -445,6 +535,14 @@ export function YouTubeStrictPlayer({
     }
   };
 
+  const handlePinNote = () => {
+    if (windowMode === "maximized") {
+      exitNativeFullscreenIfActive();
+      setWindowMode("normal");
+    }
+    onPinNoteAtTimestamp(Math.floor(currentSec));
+  };
+
   const hasDuration = realDurationSec > startSec;
   const segDuration = hasDuration ? Math.max(1, realDurationSec - startSec) : 1;
   const currentPct = hasDuration
@@ -454,12 +552,125 @@ export function YouTubeStrictPlayer({
     ? computeSegmentWatchPct(startSec, realDurationSec, maxWatchedSec)
     : 0;
 
+  const isMaximized = windowMode === "maximized";
+  const isMinimized = windowMode === "minimized";
+  const isExpanded = windowMode === "expanded";
+
   return (
-    <div className="overflow-hidden rounded-card border border-border bg-surface shadow-card">
-      <div className="relative aspect-video w-full bg-ink-primary">
+    <div
+      ref={wrapperRef}
+      className={cn(
+        "overflow-hidden transition-all",
+        isMaximized
+          ? "fixed inset-0 z-50 flex flex-col bg-[#111110] text-white"
+          : "rounded-card border border-border bg-surface shadow-card"
+      )}
+    >
+      {/* Slim, Non-Distracting Top Title & Window Control Bar (Minimize / Expand / Maximize) */}
+      <div
+        className={cn(
+          "flex h-9 shrink-0 items-center justify-between gap-3 px-3",
+          isMaximized
+            ? "border-b border-white/10 bg-[#141412]/95 text-white/80"
+            : "border-b border-border bg-surface text-ink-secondary"
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          {lessonCode ? (
+            <span
+              className={cn(
+                "shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold",
+                isMaximized
+                  ? "bg-white/10 text-white/85"
+                  : "bg-surface-subtle text-ink-primary"
+              )}
+            >
+              {lessonCode}
+            </span>
+          ) : null}
+          <span
+            className={cn(
+              "truncate text-xs font-medium",
+              isMaximized ? "text-white/80" : "text-ink-primary"
+            )}
+          >
+            {lessonTitle || "Lesson Video"}
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={handleToggleMinimize}
+            title={isMinimized ? "Restore video" : "Minimize video card"}
+            aria-label={isMinimized ? "Restore video" : "Minimize video card"}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-control px-2 py-1 text-[11px] font-medium transition",
+              isMaximized
+                ? "text-white/70 hover:bg-white/10 hover:text-white"
+                : isMinimized
+                  ? "bg-ink-primary text-white"
+                  : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary"
+            )}
+          >
+            <Minus className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{isMinimized ? "Restore" : "Min"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleExpand}
+            title={isExpanded ? "Standard width" : "Expand video wide (Theater mode)"}
+            aria-label={isExpanded ? "Standard width" : "Expand video wide"}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-control px-2 py-1 text-[11px] font-medium transition",
+              isMaximized
+                ? "text-white/70 hover:bg-white/10 hover:text-white"
+                : isExpanded
+                  ? "bg-ink-primary text-white"
+                  : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary"
+            )}
+          >
+            <RectangleHorizontal className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{isExpanded ? "Normal" : "Expand"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleMaximize}
+            title={isMaximized ? "Exit full-screen focus (Esc)" : "Maximize full-screen focus"}
+            aria-label={isMaximized ? "Exit full-screen focus" : "Maximize full-screen focus"}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-control px-2 py-1 text-[11px] font-medium transition",
+              isMaximized
+                ? "bg-white/15 text-white hover:bg-white/25"
+                : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary"
+            )}
+          >
+            {isMaximized ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden sm:inline">{isMaximized ? "Exit" : "Max"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Persistent Video Canvas — NEVER unmounted on mode switch so playback never resets */}
+      <div
+        className={cn(
+          "relative w-full bg-black",
+          isMinimized
+            ? "pointer-events-none h-0 overflow-hidden opacity-0"
+            : isMaximized
+              ? "min-h-0 flex-1"
+              : "aspect-video"
+        )}
+      >
         <div ref={hostContainerRef} className="h-full w-full" />
 
-        {toast ? (
+        {toast && !isMinimized ? (
           <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-control border border-border bg-surface/95 px-3 py-1.5 text-xs font-semibold text-ink-primary shadow-modal">
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 text-accent-learn" />
@@ -468,7 +679,7 @@ export function YouTubeStrictPlayer({
           </div>
         ) : null}
 
-        {embedError ? (
+        {embedError && !isMinimized ? (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-surface p-6 text-center">
             <AlertCircle className="h-8 w-8 text-accent-danger" />
             <p className="mt-2 max-w-md text-sm font-medium text-ink-primary">{embedError}</p>
@@ -476,7 +687,15 @@ export function YouTubeStrictPlayer({
         ) : null}
       </div>
 
-      <div className="space-y-2.5 border-t border-border bg-surface p-3.5">
+      {/* Bottom Anti-Skip Tracking & Playback Controls (Always Present in All Modes) */}
+      <div
+        className={cn(
+          "shrink-0 space-y-2 px-3.5 py-2.5",
+          isMaximized
+            ? "border-t border-white/10 bg-[#141412]/95"
+            : "border-t border-border bg-surface"
+        )}
+      >
         <div
           role="slider"
           aria-label="Lesson progress (rewind only)"
@@ -485,10 +704,16 @@ export function YouTubeStrictPlayer({
           aria-valuenow={Math.floor(currentSec)}
           tabIndex={0}
           onClick={handleTimelineClick}
-          className="group relative h-3 w-full cursor-pointer overflow-hidden rounded-control bg-surface-subtle"
+          className={cn(
+            "group relative h-2.5 w-full cursor-pointer overflow-hidden rounded-control",
+            isMaximized ? "bg-white/15" : "bg-surface-subtle"
+          )}
         >
           <div
-            className="absolute inset-y-0 left-0 bg-indigo-200 transition-all"
+            className={cn(
+              "absolute inset-y-0 left-0 transition-all",
+              isMaximized ? "bg-indigo-400/40" : "bg-indigo-200"
+            )}
             style={{ width: `${watchedPct}%` }}
           />
           <div
@@ -503,7 +728,12 @@ export function YouTubeStrictPlayer({
               type="button"
               disabled={!ready || Boolean(embedError)}
               onClick={togglePlay}
-              className="inline-flex items-center gap-1.5 rounded-control bg-ink-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-control px-3 py-1.5 text-xs font-semibold disabled:opacity-50",
+                isMaximized
+                  ? "bg-white text-ink-primary hover:bg-white/90"
+                  : "bg-ink-primary text-white hover:bg-stone-800"
+              )}
             >
               {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {isPlaying ? "Pause" : "Play"}
@@ -513,7 +743,12 @@ export function YouTubeStrictPlayer({
               type="button"
               disabled={!ready}
               onClick={() => rewindBy(10)}
-              className="inline-flex items-center gap-1 rounded-control border border-border-strong bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-primary hover:bg-surface-subtle disabled:opacity-50"
+              className={cn(
+                "inline-flex items-center gap-1 rounded-control border px-2.5 py-1.5 text-xs font-medium disabled:opacity-50",
+                isMaximized
+                  ? "border-white/15 bg-white/5 text-white/90 hover:bg-white/15"
+                  : "border-border-strong bg-canvas text-ink-primary hover:bg-surface-subtle"
+              )}
             >
               <RotateCcw className="h-3.5 w-3.5" />
               -10s
@@ -523,7 +758,12 @@ export function YouTubeStrictPlayer({
               type="button"
               disabled={!ready}
               onClick={() => rewindBy(30)}
-              className="hidden items-center gap-1 rounded-control border border-border-strong bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-primary hover:bg-surface-subtle disabled:opacity-50 sm:inline-flex"
+              className={cn(
+                "hidden items-center gap-1 rounded-control border px-2.5 py-1.5 text-xs font-medium disabled:opacity-50 sm:inline-flex",
+                isMaximized
+                  ? "border-white/15 bg-white/5 text-white/90 hover:bg-white/15"
+                  : "border-border-strong bg-canvas text-ink-primary hover:bg-surface-subtle"
+              )}
             >
               -30s
             </button>
@@ -532,7 +772,12 @@ export function YouTubeStrictPlayer({
               type="button"
               disabled={!ready}
               onClick={cycleSpeed}
-              className="rounded-control border border-border-strong bg-canvas px-2.5 py-1.5 font-mono text-xs font-semibold text-ink-primary hover:bg-surface-subtle disabled:opacity-50"
+              className={cn(
+                "rounded-control border px-2.5 py-1.5 font-mono text-xs font-semibold disabled:opacity-50",
+                isMaximized
+                  ? "border-white/15 bg-white/5 text-white/90 hover:bg-white/15"
+                  : "border-border-strong bg-canvas text-ink-primary hover:bg-surface-subtle"
+              )}
             >
               {playbackRate}x
             </button>
@@ -542,25 +787,44 @@ export function YouTubeStrictPlayer({
               disabled={!ready}
               onClick={toggleMute}
               aria-label={muted ? "Unmute" : "Mute"}
-              className="rounded-control border border-border-strong bg-canvas p-1.5 text-ink-secondary hover:bg-surface-subtle"
+              className={cn(
+                "rounded-control border p-1.5",
+                isMaximized
+                  ? "border-white/15 bg-white/5 text-white/80 hover:bg-white/15"
+                  : "border-border-strong bg-canvas text-ink-secondary hover:bg-surface-subtle"
+              )}
             >
               {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
             </button>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="font-mono text-xs text-ink-secondary">
+            <span
+              className={cn(
+                "font-mono text-xs",
+                isMaximized ? "text-white/75" : "text-ink-secondary"
+              )}
+            >
               {formatSeconds(currentSec)} /{" "}
               {hasDuration ? formatSeconds(realDurationSec) : "Full Video"}{" "}
-              <strong className="text-accent-learn">({watchedPct}%)</strong>
+              <strong className={isMaximized ? "text-indigo-300" : "text-accent-learn"}>
+                ({watchedPct}%)
+              </strong>
             </span>
 
             <button
               type="button"
-              onClick={() => onPinNoteAtTimestamp(Math.floor(currentSec))}
-              className="inline-flex items-center gap-1 rounded-control border border-border-strong bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink-primary hover:bg-surface-subtle"
+              onClick={handlePinNote}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-control border px-2.5 py-1.5 text-xs font-semibold",
+                isMaximized
+                  ? "border-white/15 bg-white/10 text-white hover:bg-white/20"
+                  : "border-border-strong bg-surface text-ink-primary hover:bg-surface-subtle"
+              )}
             >
-              <BookmarkPlus className="h-3.5 w-3.5 text-accent-learn" />
+              <BookmarkPlus
+                className={cn("h-3.5 w-3.5", isMaximized ? "text-indigo-300" : "text-accent-learn")}
+              />
               Pin Note
             </button>
           </div>
