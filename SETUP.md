@@ -1,39 +1,30 @@
-# AxisOS Setup Guide (Bring Your Own Firebase & API Keys)
+# AxisOS v1.1 Setup Guide (Pure Vite Offline-First Standalone Architecture)
 
-This repository contains **zero hardcoded API keys, Firebase project IDs, or personal credentials**. Anyone cloning this repository runs their own isolated, single-owner instance with their own Firebase project and Gemini API key.
+This repository contains **zero hardcoded API keys, Firebase project IDs, or personal credentials**. Anyone cloning this repository runs their own isolated, single-owner Windows `.exe` and Android `.apk` with their own Firebase project and Gemini API key.
 
-## 1. Create Your Firebase Project
+## 1. Create Your Firebase Project (Free Spark Tier)
 1. Go to [Firebase Console](https://console.firebase.google.com/) and create a new project.
 2. Enable **Authentication → Sign-in method → Google** (leave Email/Password and Anonymous disabled).
-3. Create a **Cloud Firestore** database (Production mode).
-4. Enable **Firebase Storage** (for UE 5.8 task verification screenshots).
-5. Under **Project Settings → Your Apps → Web**, register a web app and copy the `NEXT_PUBLIC_FIREBASE_*` config values.
-6. Under **Project Settings → Service Accounts**, click **Generate new private key** to obtain your `FIREBASE_ADMIN_*` credentials (never commit the JSON file).
+3. Under **Authentication → Settings → Authorized domains**, ensure `localhost` is present and add `appassets.androidplatform.net` (for the standalone Android `.apk`).
+4. Create a **Cloud Firestore** database (Production mode).
 
-## 2. Configure `.env.local`
+## 2. Configure `.env.local` (Gitignored)
 1. Copy `.env.example` to `.env.local` and `.firebaserc.example` to `.firebaserc`.
-2. Fill in your Firebase Client + Admin values, `OWNER_EMAIL`, `GEMINI_API_KEY`, and generate random hex secrets for `SESSION_COOKIE_SECRET` and `LOCAL_VERIFIER_SHARED_SECRET`:
-   ```powershell
-   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-   ```
-3. To get your exact `OWNER_UID`: sign in once (or look under **Firebase Console → Authentication → Users**) and copy your Google account UID into `OWNER_UID` in `.env.local`.
+2. Fill in your `VITE_FIREBASE_*` keys and `VITE_OWNER_EMAIL`.
+3. No Firebase Admin private key is required.
 
-## 3. Render & Deploy Single-Owner Security Rules
-```powershell
-npm run rules:deploy
-```
-This renders `firestore.rules` and `storage.rules` locally (both gitignored) locked strictly to your `OWNER_UID`, then deploys them to your Firebase project.
-
-## 4. Run AxisOS & Lock Your Trusted Devices
+## 3. Build Windows `.exe` & Standalone Android `.apk`
 ```powershell
 npm install
-npm run dev
+npm run build:win       # Produces dist-desktop\win-unpacked\AxisOS.exe
+npm run build:android   # Produces android\app\build\outputs\apk\debug\app-debug.apk
 ```
-1. Sign in with your Google account on your **Windows PC** and your **Mobile Phone** (open your deployed URL or LAN IP and install as a PWA).
-2. Open **Security & Devices** and click **Lock Device Registry**. No third device can sign in afterward.
 
-## 5. Run the Windows Local UE 5.8 Verifier (Outside-the-App Checks)
-```powershell
-powershell -ExecutionPolicy Bypass -File .\local-verifier\start-verifier.ps1
-```
-This starts the localhost-only bridge (`http://127.0.0.1:47891`) that verifies your installed Unreal Engine 5.8 version and inspects `.uproject`, `.uasset`, `.umap`, and packaged `.exe` builds inside `UE_PROJECTS_ROOT`.
+## 4. First Sign-In, Lock Firestore Rules & Add Local Gemini Key
+1. Launch `AxisOS.exe` and click **Continue with Owner Google Account** (opens your real Chrome/Edge browser cleanly, then returns you to AxisOS).
+2. Copy your Google **UID** from **Security & Devices** (or the first-run Firestore notice), paste it into `VITE_OWNER_UID` in `.env.local`, and deploy your single-owner Firestore rules:
+   ```powershell
+   npm run rules:deploy
+   ```
+3. Enroll your Windows PC and Android phone, then click **Lock Device Registry** in **Security & Devices**.
+4. Paste your personal Gemini API key under **Security & Devices → Personal Gemini API Key** (stored locally on-device only, never synced to GitHub).

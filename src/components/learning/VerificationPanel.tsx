@@ -12,6 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { LearningModule, LearningModuleProgress } from "@/types/domain";
+import { runInAppLearningVerification } from "@/lib/ai/gemini-client";
 
 interface VerificationPanelProps {
   module: LearningModule;
@@ -84,24 +85,15 @@ export function VerificationPanel({
     setBusyInApp(true);
     setError(null);
     try {
-      const res = await fetch("/api/verify/in-app", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          moduleId: module.id,
-          moduleTitle: module.title,
-          rubric: module.verificationRubric,
-          answers,
-          reflectionNotes: reflection,
-          screenshotBase64,
-          screenshotMimeType,
-        }),
+      const data = await runInAppLearningVerification({
+        moduleId: module.id,
+        moduleTitle: module.title,
+        rubric: module.verificationRubric,
+        answers,
+        reflectionNotes: reflection,
+        screenshotBase64,
+        screenshotMimeType,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "In-app verification failed.");
-        return;
-      }
       setInAppFeedback(data);
       const nextInAppPassed = Boolean(data.passed);
       const fullyVerified = nextInAppPassed && localPassed;
@@ -112,6 +104,8 @@ export function VerificationPanel({
         status: fullyVerified ? "verified" : "verifying",
         ...(fullyVerified ? { verifiedAt: new Date().toISOString() } : {}),
       });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "In-app verification failed.");
     } finally {
       setBusyInApp(false);
     }
@@ -120,22 +114,32 @@ export function VerificationPanel({
   const runLocalWindowsCheck = async () => {
     setBusyLocal(true);
     setError(null);
+    const payload = {
+      moduleId: module.id,
+      projectFolderName: projectFolder.trim() || undefined,
+      startedAtIso: progress?.startedAt,
+      requiresUe58: module.localCheckSpec.requiresUe58,
+      requiredAssetPatterns: module.localCheckSpec.requiredAssetPatterns,
+      requiresPackagedExe: module.localCheckSpec.requiresPackagedExe,
+    };
     try {
-      const res = await fetch(`${localVerifierUrl}/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          moduleId: module.id,
-          projectFolderName: projectFolder.trim() || undefined,
-          startedAtIso: progress?.startedAt,
-          requiresUe58: module.localCheckSpec.requiresUe58,
-          requiredAssetPatterns: module.localCheckSpec.requiredAssetPatterns,
-          requiresPackagedExe: module.localCheckSpec.requiresPackagedExe,
-        }),
-      });
-      const data = (await res.json()) as LocalReportResponse & { error?: string };
-      if (!res.ok) {
-        setError(data.error ?? "Local Windows Verifier returned an error.");
+      let data: LocalReportResponse & { error?: string };
+      if (window.axisDesktop?.verifyUeProject) {
+        data = await window.axisDesktop.verifyUeProject(payload);
+      } else {
+        const res = await fetch(`${localVerifierUrl}/verify`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        data = (await res.json()) as LocalReportResponse & { error?: string };
+        if (!res.ok) {
+          setError(data.error ?? "Local Windows Verifier returned an error.");
+          return;
+        }
+      }
+      if (data.error) {
+        setError(data.error);
         return;
       }
       setLocalReport(data);
@@ -149,7 +153,7 @@ export function VerificationPanel({
       });
     } catch {
       setError(
-        "Could not reach Local Windows Verifier on 127.0.0.1:47891. Start it via local-verifier/start-verifier.ps1."
+        "Could not run Local Windows Verifier. Run inside AxisOS.exe or start local-verifier/start-verifier.ps1."
       );
     } finally {
       setBusyLocal(false);

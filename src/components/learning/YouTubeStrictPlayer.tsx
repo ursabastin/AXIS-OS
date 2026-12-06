@@ -171,7 +171,7 @@ export function YouTubeStrictPlayer({
           videoId,
           width: "100%",
           height: "100%",
-          host: "https://www.youtube.com",
+          host: "https://www.youtube-nocookie.com",
           playerVars: {
             autoplay: 0,
             controls: 0, // Strict anti-skip: disable native scrub bar
@@ -180,8 +180,8 @@ export function YouTubeStrictPlayer({
             rel: 0,
             fs: 0,
             playsinline: 1,
+            iv_load_policy: 3,
             enablejsapi: 1,
-            origin: window.location.origin,
             start: Math.floor(resumeAt),
           },
           events: {

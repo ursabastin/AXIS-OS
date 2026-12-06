@@ -1,6 +1,9 @@
-const { contextBridge } = require("electron");
+const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("axisDesktop", {
   platform: "windows-electron",
-  version: "1.0.0",
+  version: "1.1.0",
+  signInWithGoogle: () => ipcRenderer.invoke("auth:google-signin"),
+  checkUeHealth: () => ipcRenderer.invoke("ue:health"),
+  verifyUeProject: (payload) => ipcRenderer.invoke("ue:verify", payload),
 });

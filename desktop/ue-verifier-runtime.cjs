@@ -229,4 +229,8 @@ function startEmbeddedUeVerifier(envMap) {
   return server;
 }
 
-module.exports = { startEmbeddedUeVerifier };
+module.exports = {
+  detectInstalledUe58,
+  inspectUeProject,
+  startEmbeddedUeVerifier,
+};

@@ -12,15 +12,18 @@ import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.webkit.WebViewAssetLoader;
 
 public class MainActivity extends AppCompatActivity {
     private WebView webView;
@@ -65,14 +68,26 @@ public class MainActivity extends AppCompatActivity {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setSupportMultipleWindows(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        // Strip "; wv" marker so Google Sign-In OAuth accepts Android WebView cleanly
+        // Strip "; wv" so Google Sign-In accepts Android WebView cleanly
         String ua = settings.getUserAgentString().replace("; wv", "");
         settings.setUserAgentString(ua);
 
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
 
+        // Serve bundled Vite `dist/` over a real HTTPS origin (`https://appassets.androidplatform.net`)
+        // so IndexedDB offline persistence, YouTube embeds, and Firebase Auth all work standalone!
+        final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
+
         webView.setWebViewClient(new WebViewClient() {
+            @Nullable
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return false;
@@ -98,7 +113,6 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
 
-            // Support Google Sign-In OAuth popups cleanly inside a modal dialog WebView
             @Override
             public boolean onCreateWindow(
                     WebView view,
@@ -146,6 +160,6 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        webView.loadUrl("file:///android_asset/public/index.html");
+        webView.loadUrl("https://appassets.androidplatform.net/assets/public/index.html");
     }
 }

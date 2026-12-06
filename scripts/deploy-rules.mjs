@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Renders owner-locked `firestore.rules` and `storage.rules` from templates
- * using OWNER_UID in `.env.local`, keeping personal IDs out of Git.
+ * Renders owner-locked `firestore.rules` from `firestore.rules.template`
+ * using VITE_OWNER_UID (or OWNER_UID) in `.env.local`, keeping personal IDs out of Git.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -12,7 +12,7 @@ const envPath = path.join(root, ".env.local");
 
 function loadEnvLocal() {
   if (!fs.existsSync(envPath)) {
-    throw new Error(".env.local not found. Copy .env.example to .env.local and set OWNER_UID.");
+    throw new Error(".env.local not found. Copy .env.example to .env.local and set VITE_OWNER_UID.");
   }
   const raw = fs.readFileSync(envPath, "utf8");
   const env = {};
@@ -29,24 +29,21 @@ function loadEnvLocal() {
 }
 
 const env = loadEnvLocal();
-const ownerUid = env.OWNER_UID || process.env.OWNER_UID;
+const ownerUid = env.VITE_OWNER_UID || env.OWNER_UID || process.env.VITE_OWNER_UID || process.env.OWNER_UID;
 if (!ownerUid || ownerUid.length < 10) {
-  throw new Error("OWNER_UID is missing or invalid in .env.local.");
+  throw new Error(
+    "VITE_OWNER_UID is missing in .env.local. Sign in once in AxisOS, copy your UID from Security & Devices, paste it into VITE_OWNER_UID, then run `npm run rules:deploy`."
+  );
 }
 
-for (const base of ["firestore.rules", "storage.rules"]) {
-  const tpl = fs.readFileSync(path.join(root, `${base}.template`), "utf8");
-  const rendered = tpl.replaceAll("__OWNER_UID__", ownerUid);
-  fs.writeFileSync(path.join(root, base), rendered, "utf8");
-  console.log(`Rendered ${base} for OWNER_UID (${ownerUid.slice(0, 6)}...)`);
-}
+const tpl = fs.readFileSync(path.join(root, "firestore.rules.template"), "utf8");
+const rendered = tpl.replaceAll("__OWNER_UID__", ownerUid);
+fs.writeFileSync(path.join(root, "firestore.rules"), rendered, "utf8");
+console.log(`Rendered firestore.rules locked strictly to OWNER_UID (${ownerUid.slice(0, 6)}...)`);
 
 if (!process.argv.includes("--render-only")) {
-  const onlyTarget = process.argv.includes("--with-storage")
-    ? "firestore:rules,storage"
-    : "firestore:rules";
-  console.log(`Deploying ${onlyTarget} via npx firebase-tools@latest...`);
-  execSync(`npx -y firebase-tools@latest deploy --only ${onlyTarget}`, {
+  console.log("Deploying firestore.rules via npx firebase-tools@latest...");
+  execSync("npx -y firebase-tools@latest deploy --only firestore:rules", {
     stdio: "inherit",
   });
 }

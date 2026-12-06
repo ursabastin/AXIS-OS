@@ -32,8 +32,10 @@ local-verifier/.local-token
 local-verifier/*.log
 
 # Native Desktop (.exe) & Mobile (.apk) build artifacts
+dist/
 dist-desktop/
 dist-android/
+android/app/src/main/assets/public/
 android/app/build/
 android/.gradle/
 android/local.properties

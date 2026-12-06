@@ -1,20 +1,13 @@
 {
   "appId": "com.ursabastin.axisos.desktop",
   "productName": "AxisOS",
-  "afterPack": "./scripts/after-pack.cjs",
   "directories": {
     "output": "dist-desktop"
   },
   "files": [
+    "dist/**/*",
     "desktop/**/*",
     "package.json"
-  ],
-  "extraResources": [
-    {
-      "from": ".next/standalone",
-      "to": "standalone",
-      "filter": ["**/*", "!.env*"]
-    }
   ],
   "compression": "store",
   "win": {

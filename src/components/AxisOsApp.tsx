@@ -40,11 +40,10 @@ import { NotesWorkspace } from "@/components/notes/NotesWorkspace";
 import { SecurityDevicesPanel } from "@/components/security/SecurityDevicesPanel";
 import { formatSeconds } from "@/lib/utils";
 
-const LOCAL_VERIFIER_URL =
-  process.env.NEXT_PUBLIC_LOCAL_VERIFIER_URL || "http://127.0.0.1:47891";
+const LOCAL_VERIFIER_URL = "http://127.0.0.1:47891";
 
 export function AxisOsApp() {
-  const { user, signOutOwner } = useAxisAuth();
+  const { user, deviceId, uidLockConfigured, signOutOwner } = useAxisAuth();
   const uid = user?.uid ?? "";
   const ownerEmail = user?.email ?? "";
 
@@ -75,12 +74,17 @@ export function AxisOsApp() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Check Windows Local UE 5.8 Verifier bridge status on Desktop
+  // Check Windows Local UE 5.8 Verifier via direct Electron IPC (instant) or HTTP fallback
   useEffect(() => {
     if (isMobile) return;
     let cancelled = false;
     const ping = async () => {
       try {
+        if (window.axisDesktop?.checkUeHealth) {
+          const res = await window.axisDesktop.checkUeHealth();
+          if (!cancelled) setLocalVerifierOnline(Boolean(res?.ok));
+          return;
+        }
         const res = await fetch(`${LOCAL_VERIFIER_URL}/health`, { method: "GET" });
         if (!cancelled) setLocalVerifierOnline(res.ok);
       } catch {
@@ -196,7 +200,14 @@ export function AxisOsApp() {
         />
       )}
 
-      {activeTab === "security" && <SecurityDevicesPanel ownerEmail={ownerEmail} />}
+      {activeTab === "security" && (
+        <SecurityDevicesPanel
+          uid={uid}
+          ownerEmail={ownerEmail}
+          currentDeviceId={deviceId}
+          uidLockConfigured={uidLockConfigured}
+        />
+      )}
     </>
   );
 

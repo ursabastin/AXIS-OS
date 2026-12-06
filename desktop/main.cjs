@@ -1,24 +1,29 @@
-const { app, BrowserWindow, dialog, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, ipcMain, session, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const http = require("node:http");
-const os = require("node:os");
-const { spawn } = require("node:child_process");
-const { startEmbeddedUeVerifier } = require("./ue-verifier-runtime.cjs");
+const crypto = require("node:crypto");
+const { detectInstalledUe58, inspectUeProject } = require("./ue-verifier-runtime.cjs");
 
-const INTERNAL_PORT = 3478;
-const LOG_FILE = path.join(os.tmpdir(), "axisos-desktop.log");
-let nextServerProc = null;
-let verifierServer = null;
+const STATIC_PORT = 47890;
+let staticServer = null;
 let mainWindow = null;
 
-function log(msg) {
-  try {
-    fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${msg}\n`);
-  } catch {
-    // ignore log errors
-  }
-}
+// Pending one-shot System Browser Google Sign-In state
+let pendingAuth = null;
+
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
+};
 
 function parseEnvFile(filePath) {
   const result = {};
@@ -35,10 +40,6 @@ function parseEnvFile(filePath) {
   return result;
 }
 
-/**
- * Loads personal `.env.local` strictly at runtime from local disk (never bundled in GitHub):
- * Priority: %APPDATA%\AxisOS\.env.local -> beside .exe -> repo root .env.local
- */
 function loadRuntimeEnv() {
   const execDir = path.dirname(process.execPath);
   const candidates = [
@@ -51,102 +52,153 @@ function loadRuntimeEnv() {
   let merged = {};
   for (const candidate of candidates.reverse()) {
     if (fs.existsSync(candidate)) {
-      log(`Loading env from ${candidate}`);
       merged = { ...merged, ...parseEnvFile(candidate) };
     }
   }
   return merged;
 }
 
-function waitForServer(url, timeoutMs = 20000) {
-  const start = Date.now();
+/**
+ * Exact ACCI OS YouTube embed header injection: guarantees embedded YouTube videos
+ * play smoothly inside Electron without Error 153 / paused stalls.
+ */
+function configureYouTubeEmbedHeaders() {
+  const filter = {
+    urls: [
+      "https://*.youtube-nocookie.com/*",
+      "https://*.youtube.com/*",
+      "https://*.googlevideo.com/*",
+    ],
+  };
+  session.defaultSession.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
+    const headers = { ...details.requestHeaders };
+    headers["Referer"] = "https://axis-os.app/";
+    headers["Origin"] = "https://axis-os.app";
+    callback({ requestHeaders: headers });
+  });
+}
+
+/**
+ * Zero-dependency 3ms static file server for Vite `dist/` on http://localhost:47890
+ * (strictly bound to 127.0.0.1). Gives Electron a real Firebase-authorized `localhost`
+ * origin AND hosts the one-shot `/__desktop_auth_callback` endpoint for real Chrome OAuth.
+ */
+function startStaticServer(distDir) {
   return new Promise((resolve, reject) => {
-    const poll = () => {
-      const req = http.get(url, (res) => {
-        res.resume();
-        resolve();
+    const server = http.createServer((req, res) => {
+      const urlObj = new URL(req.url || "/", `http://localhost:${STATIC_PORT}`);
+
+      // One-shot OAuth token callback from user's real Chrome/Edge browser
+      if (req.method === "POST" && urlObj.pathname === "/__desktop_auth_callback") {
+        let raw = "";
+        req.on("data", (chunk) => {
+          raw += chunk;
+          if (raw.length > 50_000) req.destroy();
+        });
+        req.on("end", () => {
+          try {
+            const body = JSON.parse(raw);
+            if (!pendingAuth || !body.nonce || body.nonce !== pendingAuth.nonce || !body.idToken) {
+              res.writeHead(403, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ ok: false, error: "Invalid or expired auth nonce." }));
+              return;
+            }
+            const resolver = pendingAuth.resolve;
+            clearTimeout(pendingAuth.timer);
+            pendingAuth = null;
+            resolver({ ok: true, idToken: body.idToken });
+
+            if (mainWindow) {
+              if (mainWindow.isMinimized()) mainWindow.restore();
+              mainWindow.focus();
+            }
+
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: true }));
+          } catch {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: false }));
+          }
+        });
+        return;
+      }
+
+      // Serve Vite `dist/` static files
+      let reqPath = decodeURIComponent(urlObj.pathname);
+      if (reqPath === "/") reqPath = "/index.html";
+      const safePath = path.normalize(reqPath).replace(/^(\.\.[/\\])+/, "");
+      let fullPath = path.join(distDir, safePath);
+
+      if (!fullPath.startsWith(distDir) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+        fullPath = path.join(distDir, "index.html");
+      }
+
+      const ext = path.extname(fullPath).toLowerCase();
+      res.writeHead(200, {
+        "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
+        "Cache-Control": "no-cache",
       });
-      req.on("error", () => {
-        if (Date.now() - start > timeoutMs) {
-          reject(new Error(`Timed out waiting for AxisOS server at ${url}`));
-          return;
-        }
-        setTimeout(poll, 250);
-      });
+      fs.createReadStream(fullPath).pipe(res);
+    });
+
+    server.on("error", reject);
+    server.listen(STATIC_PORT, "127.0.0.1", () => resolve(server));
+  });
+}
+
+function registerIpcHandlers(runtimeEnv) {
+  const engineDir = runtimeEnv.UE_ENGINE_DIR || "C:\\Program Files\\Epic Games\\UE_5.8";
+  const projectsRoot =
+    runtimeEnv.UE_PROJECTS_ROOT ||
+    path.join(process.env.USERPROFILE || "C:\\Users\\Public", "Documents", "Unreal Projects");
+  const sharedSecret = runtimeEnv.LOCAL_VERIFIER_SHARED_SECRET || "axis-os-ipc-secret";
+
+  ipcMain.handle("ue:health", async () => {
+    const engine = detectInstalledUe58(engineDir);
+    return {
+      ok: true,
+      engine,
+      projectsRoot,
+      projectsRootExists: fs.existsSync(projectsRoot),
     };
-    poll();
-  });
-}
-
-function resolveStandaloneServerPath() {
-  if (app.isPackaged) {
-    return path.join(process.resourcesPath, "standalone", "server.js");
-  }
-  return path.join(__dirname, "..", ".next", "standalone", "server.js");
-}
-
-function resolveNodeBinary() {
-  if (app.isPackaged) {
-    const bundled = path.join(
-      process.resourcesPath,
-      "runtime",
-      process.platform === "win32" ? "node.exe" : "node"
-    );
-    if (fs.existsSync(bundled)) return bundled;
-  }
-  return "node";
-}
-
-async function startNextServer(runtimeEnv) {
-  const serverJs = resolveStandaloneServerPath();
-  if (!fs.existsSync(serverJs)) {
-    throw new Error(`Standalone Next.js server not found at ${serverJs}`);
-  }
-
-  const nodeBin = resolveNodeBinary();
-  log(`Spawning Next.js standalone with ${nodeBin} -> ${serverJs}`);
-
-  nextServerProc = spawn(nodeBin, [serverJs], {
-    cwd: path.dirname(serverJs),
-    windowsHide: true,
-    env: {
-      ...process.env,
-      ...runtimeEnv,
-      NODE_ENV: "production",
-      HOSTNAME: "127.0.0.1",
-      PORT: String(INTERNAL_PORT),
-    },
-    stdio: "pipe",
   });
 
-  nextServerProc.stdout?.on("data", (d) => log(`[Next stdout] ${d.toString().trim()}`));
-  nextServerProc.stderr?.on("data", (d) => log(`[Next stderr] ${d.toString().trim()}`));
-  nextServerProc.on("exit", (code) => log(`Next server exited with code ${code}`));
+  ipcMain.handle("ue:verify", async (_event, payload) => {
+    return inspectUeProject(payload, { engineDir, projectsRoot, sharedSecret });
+  });
 
-  await waitForServer(`http://127.0.0.1:${INTERNAL_PORT}/api/health/config`);
-  log("Next.js standalone server is READY.");
+  // Opens user's real Chrome/Edge browser to complete Google Sign-In cleanly (zero Electron popup bugs!)
+  ipcMain.handle("auth:google-signin", async () => {
+    if (pendingAuth) {
+      clearTimeout(pendingAuth.timer);
+      pendingAuth.resolve({ ok: false, error: "Superseded by a new sign-in attempt." });
+      pendingAuth = null;
+    }
+
+    const nonce = crypto.randomBytes(24).toString("hex");
+    const bridgeUrl = `http://localhost:${STATIC_PORT}/?desktop_auth=1&nonce=${nonce}`;
+
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (pendingAuth && pendingAuth.nonce === nonce) {
+          pendingAuth = null;
+          resolve({ ok: false, error: "Google Sign-In timed out after 3 minutes." });
+        }
+      }, 180_000);
+
+      pendingAuth = { nonce, resolve, timer };
+      shell.openExternal(bridgeUrl);
+    });
+  });
 }
 
 async function createWindow() {
-  log("=== AxisOS Desktop Boot ===");
   const runtimeEnv = loadRuntimeEnv();
-  verifierServer = startEmbeddedUeVerifier(runtimeEnv);
-  log("Embedded UE 5.8 Verifier started on 127.0.0.1:47891.");
+  const distDir = path.join(__dirname, "..", "dist");
 
-  // Strip Electron/AxisOS tokens from User-Agent so Google OAuth accepts the popup cleanly
-  const cleanUa = session.defaultSession
-    .getUserAgent()
-    .replace(/\s*Electron\/\S+/g, "")
-    .replace(/\s*AxisOS\/\S+/g, "");
-  session.defaultSession.setUserAgent(cleanUa);
-
-  // Use localhost (authorized by Firebase Auth by default, unlike 127.0.0.1)
-  const targetUrl =
-    runtimeEnv.AXIS_OS_DESKTOP_URL || `http://localhost:${INTERNAL_PORT}`;
-
-  if (!runtimeEnv.AXIS_OS_DESKTOP_URL) {
-    await startNextServer(runtimeEnv);
-  }
+  configureYouTubeEmbedHeaders();
+  registerIpcHandlers(runtimeEnv);
+  staticServer = await startStaticServer(distDir);
 
   mainWindow = new BrowserWindow({
     width: 1380,
@@ -155,7 +207,6 @@ async function createWindow() {
     minHeight: 700,
     title: "AxisOS — Personal Execution & UE 5.8 Learning OS",
     backgroundColor: "#F8F9FA",
-    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -163,61 +214,37 @@ async function createWindow() {
     },
   });
 
-  // Allow Firebase Google OAuth popups (starts with about:blank -> firebaseapp.com -> accounts.google.com)
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    const isAuthPopup =
-      !url ||
-      url === "about:blank" ||
-      url.startsWith("https://accounts.google.com") ||
-      url.startsWith("https://accounts.youtube.com") ||
-      url.startsWith("https://apis.google.com") ||
-      url.includes(".firebaseapp.com") ||
-      url.startsWith("http://127.0.0.1:") ||
-      url.startsWith("http://localhost:");
+  Menu.setApplicationMenu(null);
 
-    if (isAuthPopup) {
-      log(`Allowing in-app auth popup: ${url || "about:blank"}`);
-      return {
-        action: "allow",
-        overrideBrowserWindowOptions: {
-          width: 520,
-          height: 680,
-          autoHideMenuBar: true,
-          backgroundColor: "#FFFFFF",
-          webPreferences: {
-            contextIsolation: true,
-            nodeIntegration: false,
-          },
-        },
-      };
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    // Keep YouTube embed click-throughs blocked inside Learning Studio (ACCI OS pattern)
+    if (/youtube\.com|youtu\.be/i.test(url)) {
+      return { action: "deny" };
     }
     shell.openExternal(url);
     return { action: "deny" };
   });
 
-  await mainWindow.loadURL(targetUrl);
-  log(`Loaded ${targetUrl} in BrowserWindow.`);
+  await mainWindow.loadURL(`http://localhost:${STATIC_PORT}/`);
 }
 
-app.whenReady().then(createWindow).catch((err) => {
-  const msg = err instanceof Error ? err.stack || err.message : String(err);
-  log(`FATAL BOOT ERROR: ${msg}`);
-  dialog.showErrorBox("AxisOS Startup Error", msg);
-  app.quit();
+app.whenReady().then(() => {
+  createWindow().catch((err) => {
+    console.error("AxisOS Desktop failed:", err);
+    app.quit();
+  });
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      void createWindow();
+    }
+  });
 });
 
 app.on("before-quit", () => {
-  if (nextServerProc) {
-    try {
-      nextServerProc.kill();
-    } catch {
-      // ignore
-    }
-    nextServerProc = null;
-  }
-  if (verifierServer) {
-    verifierServer.close();
-    verifierServer = null;
+  if (staticServer) {
+    staticServer.close();
+    staticServer = null;
   }
 });
 

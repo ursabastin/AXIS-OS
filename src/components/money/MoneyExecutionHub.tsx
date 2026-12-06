@@ -18,6 +18,7 @@ import type {
   NestOfPicksStage,
 } from "@/types/domain";
 import { computeExecutionMetrics, isMoneyTaskShipped } from "@/lib/logic/money-psychology";
+import { runFrictionBreaker } from "@/lib/ai/gemini-client";
 import { TwoMinuteIgnition } from "@/components/money/TwoMinuteIgnition";
 import { cn } from "@/lib/utils";
 
@@ -114,22 +115,15 @@ export function MoneyExecutionHub({
   const handleFrictionBreaker = async (task: MoneyTask) => {
     setBreakingId(task.id);
     try {
-      const res = await fetch("/api/ai/friction-breaker", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: task.title,
-          streamId: task.streamId,
-          microFirstStep: task.microFirstStep,
-        }),
+      const data = await runFrictionBreaker({
+        title: task.title,
+        streamId: task.streamId,
+        microFirstStep: task.microFirstStep,
       });
-      if (res.ok) {
-        const data = (await res.json()) as { microFirstStep: string; steps: string[] };
-        await onUpdateTask(task.id, {
-          microFirstStep: data.microFirstStep,
-          subSteps: data.steps,
-        });
-      }
+      await onUpdateTask(task.id, {
+        microFirstStep: data.microFirstStep,
+        subSteps: data.steps,
+      });
     } finally {
       setBreakingId(null);
     }
