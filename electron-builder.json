@@ -1,6 +1,7 @@
 {
   "appId": "com.ursabastin.axisos.desktop",
   "productName": "AxisOS",
+  "afterPack": "./scripts/after-pack.cjs",
   "directories": {
     "output": "dist-desktop"
   },

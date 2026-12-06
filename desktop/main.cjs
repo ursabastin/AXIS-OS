@@ -1,14 +1,24 @@
-const { app, BrowserWindow, shell } = require("electron");
+const { app, BrowserWindow, dialog, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const http = require("node:http");
+const os = require("node:os");
 const { spawn } = require("node:child_process");
 const { startEmbeddedUeVerifier } = require("./ue-verifier-runtime.cjs");
 
 const INTERNAL_PORT = 3478;
+const LOG_FILE = path.join(os.tmpdir(), "axisos-desktop.log");
 let nextServerProc = null;
 let verifierServer = null;
 let mainWindow = null;
+
+function log(msg) {
+  try {
+    fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${msg}\n`);
+  } catch {
+    // ignore log errors
+  }
+}
 
 function parseEnvFile(filePath) {
   const result = {};
@@ -30,15 +40,18 @@ function parseEnvFile(filePath) {
  * Priority: %APPDATA%\AxisOS\.env.local -> beside .exe -> repo root .env.local
  */
 function loadRuntimeEnv() {
+  const execDir = path.dirname(process.execPath);
   const candidates = [
     path.join(app.getPath("userData"), ".env.local"),
-    path.join(path.dirname(process.execPath), ".env.local"),
+    path.join(execDir, ".env.local"),
+    path.join(execDir, "..", "..", ".env.local"),
     path.join(process.cwd(), ".env.local"),
     path.join(__dirname, "..", ".env.local"),
   ];
   let merged = {};
   for (const candidate of candidates.reverse()) {
     if (fs.existsSync(candidate)) {
+      log(`Loading env from ${candidate}`);
       merged = { ...merged, ...parseEnvFile(candidate) };
     }
   }
@@ -58,7 +71,7 @@ function waitForServer(url, timeoutMs = 20000) {
           reject(new Error(`Timed out waiting for AxisOS server at ${url}`));
           return;
         }
-        setTimeout(poll, 300);
+        setTimeout(poll, 250);
       });
     };
     poll();
@@ -72,20 +85,33 @@ function resolveStandaloneServerPath() {
   return path.join(__dirname, "..", ".next", "standalone", "server.js");
 }
 
+function resolveNodeBinary() {
+  if (app.isPackaged) {
+    const bundled = path.join(
+      process.resourcesPath,
+      "runtime",
+      process.platform === "win32" ? "node.exe" : "node"
+    );
+    if (fs.existsSync(bundled)) return bundled;
+  }
+  return "node";
+}
+
 async function startNextServer(runtimeEnv) {
   const serverJs = resolveStandaloneServerPath();
   if (!fs.existsSync(serverJs)) {
-    throw new Error(
-      `Standalone Next.js server not found at ${serverJs}. Run 'npm run build:win' first.`
-    );
+    throw new Error(`Standalone Next.js server not found at ${serverJs}`);
   }
 
-  nextServerProc = spawn(process.execPath, [serverJs], {
+  const nodeBin = resolveNodeBinary();
+  log(`Spawning Next.js standalone with ${nodeBin} -> ${serverJs}`);
+
+  nextServerProc = spawn(nodeBin, [serverJs], {
     cwd: path.dirname(serverJs),
+    windowsHide: true,
     env: {
       ...process.env,
       ...runtimeEnv,
-      ELECTRON_RUN_AS_NODE: "1",
       NODE_ENV: "production",
       HOSTNAME: "127.0.0.1",
       PORT: String(INTERNAL_PORT),
@@ -93,16 +119,19 @@ async function startNextServer(runtimeEnv) {
     stdio: "pipe",
   });
 
-  nextServerProc.stderr?.on("data", (d) => {
-    console.error("[AxisOS Next]", d.toString());
-  });
+  nextServerProc.stdout?.on("data", (d) => log(`[Next stdout] ${d.toString().trim()}`));
+  nextServerProc.stderr?.on("data", (d) => log(`[Next stderr] ${d.toString().trim()}`));
+  nextServerProc.on("exit", (code) => log(`Next server exited with code ${code}`));
 
   await waitForServer(`http://127.0.0.1:${INTERNAL_PORT}/api/health/config`);
+  log("Next.js standalone server is READY.");
 }
 
 async function createWindow() {
+  log("=== AxisOS Desktop Boot ===");
   const runtimeEnv = loadRuntimeEnv();
   verifierServer = startEmbeddedUeVerifier(runtimeEnv);
+  log("Embedded UE 5.8 Verifier started on 127.0.0.1:47891.");
 
   const targetUrl =
     runtimeEnv.AXIS_OS_DESKTOP_URL || `http://127.0.0.1:${INTERNAL_PORT}`;
@@ -149,16 +178,23 @@ async function createWindow() {
   });
 
   await mainWindow.loadURL(targetUrl);
+  log(`Loaded ${targetUrl} in BrowserWindow.`);
 }
 
 app.whenReady().then(createWindow).catch((err) => {
-  console.error("AxisOS Desktop startup failed:", err);
+  const msg = err instanceof Error ? err.stack || err.message : String(err);
+  log(`FATAL BOOT ERROR: ${msg}`);
+  dialog.showErrorBox("AxisOS Startup Error", msg);
   app.quit();
 });
 
 app.on("before-quit", () => {
   if (nextServerProc) {
-    nextServerProc.kill();
+    try {
+      nextServerProc.kill();
+    } catch {
+      // ignore
+    }
     nextServerProc = null;
   }
   if (verifierServer) {
