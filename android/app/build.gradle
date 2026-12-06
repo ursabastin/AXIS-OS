@@ -8,8 +8,8 @@ android {
         applicationId "com.ursabastin.axisos"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 6
-        versionName "2.2.0"
+        versionCode 7
+        versionName "2.2.1"
     }
 
     compileOptions {

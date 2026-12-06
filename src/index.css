@@ -4,12 +4,14 @@
 
 @layer base {
   html,
-  body {
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
     background-color: #faf9f7;
     color: #1c1c1a;
     color-scheme: light;
-    overflow-x: hidden;
-    max-width: 100%;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;

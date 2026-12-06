@@ -14,7 +14,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (status === "checking" || status === "verifying_owner") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas p-6">
+      <div className="flex h-full overflow-y-auto items-center justify-center bg-canvas p-6">
         <div className="w-full max-w-sm rounded-card border border-border bg-surface p-6 text-center shadow-card">
           <div className="mx-auto h-8 w-8 animate-spin rounded-control border-2 border-border-strong border-t-ink-primary" />
           <p className="mt-3 text-sm font-medium text-ink-primary">
@@ -29,7 +29,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (status === "needs_setup") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas p-6">
+      <div className="flex h-full overflow-y-auto items-center justify-center bg-canvas p-6">
         <div className="w-full max-w-xl rounded-card border border-border bg-surface p-6 shadow-card">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-control bg-accent-learn-soft text-accent-learn">

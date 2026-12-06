@@ -64,9 +64,9 @@ export function DesktopShell({
   }, [onQuickCaptureDaily]);
 
   return (
-    <div className="flex min-h-screen bg-canvas text-ink-primary">
-      {/* Persistent Left Navigation Rail (240px) */}
-      <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-border bg-surface">
+    <div className="flex h-screen w-screen overflow-hidden bg-canvas text-ink-primary">
+      {/* Permanently Fixed Left Navigation Rail (240px) */}
+      <aside className="flex h-full w-60 shrink-0 flex-col border-r border-border bg-surface">
         <div className="border-b border-border px-4 py-4">
           <div className="flex items-center gap-2.5">
             <AxisLogo size="sm" />
@@ -77,7 +77,7 @@ export function DesktopShell({
           </div>
         </div>
 
-        <nav className="flex-1 space-y-1 p-3">
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -154,9 +154,9 @@ export function DesktopShell({
         </div>
       </aside>
 
-      {/* Main Content Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-border bg-surface/95 px-6 py-3 backdrop-blur-sm">
+      {/* Main Content Column — Only the inner middle content container scrolls */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex shrink-0 items-center justify-between gap-4 border-b border-border bg-surface px-6 py-3">
           <button
             type="button"
             onClick={onQuickCaptureDaily}
@@ -180,7 +180,9 @@ export function DesktopShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1360px] flex-1 p-6">{children}</main>
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <main className="mx-auto w-full max-w-[1360px] p-6">{children}</main>
+        </div>
       </div>
     </div>
   );

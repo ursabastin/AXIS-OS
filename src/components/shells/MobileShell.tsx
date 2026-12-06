@@ -34,9 +34,9 @@ export function MobileShell({
   const isMoreActive = activeTab === "physical" || activeTab === "notes" || activeTab === "security";
 
   return (
-    <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-hidden bg-canvas pb-20 text-ink-primary">
-      {/* Unified Sticky Top Bar (Main Header + Clean More Sub-Nav with Zero Overlap) */}
-      <div className="sticky top-0 z-20 w-full border-b border-border bg-surface/95 backdrop-blur-sm">
+    <div className="flex h-[100dvh] w-full max-w-full flex-col overflow-hidden bg-canvas text-ink-primary">
+      {/* Permanently Fixed Top Bar (Main Header + Clean More Sub-Nav) */}
+      <div className="shrink-0 w-full border-b border-border bg-surface">
         <header className="flex items-center justify-between gap-2 px-3.5 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <AxisLogo size="sm" />
@@ -91,11 +91,13 @@ export function MobileShell({
         ) : null}
       </div>
 
-      {/* Mobile Content Area — Strictly Bounded to Phone Viewport Width */}
-      <main className="w-full min-w-0 flex-1 overflow-x-hidden px-3 py-3">{children}</main>
+      {/* Scrollable Middle Content Area ONLY */}
+      <main className="min-h-0 w-full flex-1 overflow-y-auto overflow-x-hidden px-3 py-3">
+        {children}
+      </main>
 
-      {/* Bottom 4-Tab Thumb Navigation */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-4 border-t border-border bg-surface px-1.5 py-1.5">
+      {/* Permanently Fixed Bottom 4-Tab Thumb Navigation */}
+      <nav className="grid shrink-0 grid-cols-4 border-t border-border bg-surface px-1.5 py-1.5">
         <button
           type="button"
           onClick={() => onSelectTab("today")}

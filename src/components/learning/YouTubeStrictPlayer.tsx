@@ -762,7 +762,7 @@ export function YouTubeStrictPlayer({
               "absolute inset-0 z-10 flex flex-col items-center justify-center transition-opacity",
               isPlaying
                 ? "bg-transparent opacity-0"
-                : "bg-[#141412]/88 text-white opacity-100 backdrop-blur-[2px]"
+                : "bg-[#141412]/95 text-white opacity-100 backdrop-blur-sm"
             )}
           >
             {!isPlaying ? (
