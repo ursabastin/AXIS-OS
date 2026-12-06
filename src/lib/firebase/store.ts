@@ -127,6 +127,13 @@ export async function deleteMoneyTask(uid: string, taskId: string) {
   await deleteDoc(doc(db, `users/${uid}/moneyTasks/${taskId}`));
 }
 
+export async function upsertCourseAssignmentTask(uid: string, task: MoneyTask) {
+  const db = getDbOrThrow();
+  await setDoc(doc(db, `users/${uid}/moneyTasks/${task.id}`), stripUndefined(task), {
+    merge: true,
+  });
+}
+
 // --- UE 5.8 Learning Progress ---
 export function subscribeLearningProgress(
   uid: string,

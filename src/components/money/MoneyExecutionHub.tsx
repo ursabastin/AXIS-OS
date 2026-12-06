@@ -2,13 +2,16 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  ArrowUpRight,
   Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Edit3,
   Flame,
+  Gamepad2,
   ListChecks,
+  Lock,
   Play,
   Plus,
   RotateCcw,
@@ -37,6 +40,7 @@ interface MoneyExecutionHubProps {
   onCreateTask: (task: Omit<MoneyTask, "id">) => Promise<void>;
   onUpdateTask: (taskId: string, patch: Partial<MoneyTask>) => Promise<void>;
   onDeleteTask: (taskId: string) => Promise<void>;
+  onOpenModuleFromTask?: (moduleId: string) => void;
 }
 
 const PRIORITY_BADGE: Record<DailyTaskPriority, string> = {
@@ -60,6 +64,7 @@ export function MoneyExecutionHub({
   onCreateTask,
   onUpdateTask,
   onDeleteTask,
+  onOpenModuleFromTask,
 }: MoneyExecutionHubProps) {
   const [activeSection, setActiveSection] = useState<TaskHubSection>("planned");
   const [composerOpen, setComposerOpen] = useState(false);
@@ -101,6 +106,10 @@ export function MoneyExecutionHub({
   );
   const finishedTasks = useMemo(
     () => tasks.filter((t) => getTaskHubSection(t) === "finished"),
+    [tasks]
+  );
+  const pendingCourseAssignments = useMemo(
+    () => tasks.filter((t) => t.lockedFromCurriculum && getTaskHubSection(t) !== "finished"),
     [tasks]
   );
 
@@ -245,16 +254,21 @@ export function MoneyExecutionHub({
     minutesLogged: number,
     markShipped: boolean
   ) => {
+    const allowFinish = markShipped && !task.lockedFromCurriculum;
     await onUpdateTask(task.id, {
       ignitionMinutesCompleted: (task.ignitionMinutesCompleted ?? 0) + minutesLogged,
-      ...(markShipped
+      ...(allowFinish
         ? { stage: "published", completedAt: new Date().toISOString() }
         : { stage: "produce" }),
     });
+    if (markShipped && task.lockedFromCurriculum && task.sourceModuleId) {
+      onOpenModuleFromTask?.(task.sourceModuleId);
+    }
   };
 
   const renderTaskCard = (task: MoneyTask, section: TaskHubSection) => {
-    const isEditing = editingTaskId === task.id;
+    const isLockedAssignment = Boolean(task.lockedFromCurriculum);
+    const isEditing = editingTaskId === task.id && !isLockedAssignment;
     const isExpanded = Boolean(expandedTaskIds[task.id] || section === "running");
     const tag = resolveProjectTag(task);
     const taskPriority = task.priority ?? "normal";
@@ -264,7 +278,12 @@ export function MoneyExecutionHub({
     return (
       <div
         key={task.id}
-        className="w-full min-w-0 rounded-card border border-border bg-canvas p-3.5 transition hover:border-border-strong"
+        className={cn(
+          "w-full min-w-0 rounded-card border p-3.5 transition",
+          isLockedAssignment
+            ? "border-indigo-200 bg-accent-learn-soft/25"
+            : "border-border bg-canvas hover:border-border-strong"
+        )}
       >
         {isEditing ? (
           <div className="space-y-2.5">
@@ -336,9 +355,20 @@ export function MoneyExecutionHub({
             {/* Meta Row */}
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
+                {isLockedAssignment ? (
+                  <span className="inline-flex items-center gap-1 rounded bg-accent-learn px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    <Lock className="h-2.5 w-2.5" />
+                    UE 5.8 Assignment
+                  </span>
+                ) : null}
                 {tag ? (
                   <span className="rounded bg-ink-primary px-1.5 py-0.5 text-[10px] font-semibold text-white">
                     {tag}
+                  </span>
+                ) : null}
+                {task.sourceModuleSection ? (
+                  <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] font-medium text-accent-learn">
+                    {task.sourceModuleSection}
                   </span>
                 ) : null}
                 {taskPriority !== "normal" ? (
@@ -365,7 +395,7 @@ export function MoneyExecutionHub({
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
-                {section !== "finished" ? (
+                {section !== "finished" && !isLockedAssignment ? (
                   <button
                     type="button"
                     onClick={() => startEdit(task)}
@@ -387,14 +417,16 @@ export function MoneyExecutionHub({
                     <ChevronDown className="h-3.5 w-3.5" />
                   )}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void onDeleteTask(task.id)}
-                  title="Delete task"
-                  className="rounded p-1 text-ink-muted hover:bg-surface hover:text-accent-danger"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {!isLockedAssignment ? (
+                  <button
+                    type="button"
+                    onClick={() => void onDeleteTask(task.id)}
+                    title="Delete task"
+                    className="rounded p-1 text-ink-muted hover:bg-surface hover:text-accent-danger"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
               </div>
             </div>
 
@@ -517,14 +549,26 @@ export function MoneyExecutionHub({
                     <Flame className="h-3.5 w-3.5" />
                     Ignite 2m
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleMoveToSection(task, "finished")}
-                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-control bg-ink-primary px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Finish
-                  </button>
+                  {isLockedAssignment && task.sourceModuleId && onOpenModuleFromTask ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenModuleFromTask(task.sourceModuleId!)}
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-control bg-accent-learn px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                    >
+                      <Gamepad2 className="h-3.5 w-3.5" />
+                      Verify in UE 5.8
+                      <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleMoveToSection(task, "finished")}
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-control bg-ink-primary px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Finish
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleMoveToSection(task, "planned")}
@@ -558,14 +602,16 @@ export function MoneyExecutionHub({
                       aria-label="Optional INR earned"
                       className="w-16 rounded border border-border bg-surface px-1.5 py-0.5 text-right font-mono text-[11px] text-ink-primary"
                     />
-                    <button
-                      type="button"
-                      onClick={() => void handleMoveToSection(task, "running")}
-                      title="Reopen into Running"
-                      className="rounded-control border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-secondary hover:text-ink-primary"
-                    >
-                      Reopen
-                    </button>
+                    {!isLockedAssignment ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleMoveToSection(task, "running")}
+                        title="Reopen into Running"
+                        className="rounded-control border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-secondary hover:text-ink-primary"
+                      >
+                        Reopen
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               )}
@@ -597,6 +643,38 @@ export function MoneyExecutionHub({
           {composerOpen ? "Close Planner" : "Plan New Task"}
         </button>
       </div>
+
+      {/* Connected UE 5.8 Course Assignments Overview (Visible When Any Module Task Is Unlocked) */}
+      {pendingCourseAssignments.length > 0 ? (
+        <div className="rounded-card border border-indigo-200 bg-accent-learn-soft/50 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-ink-primary">
+              <Gamepad2 className="h-4 w-4 text-accent-learn" />
+              <span>
+                {pendingCourseAssignments.length} Connected UE 5.8 Assignment
+                {pendingCourseAssignments.length === 1 ? "" : "s"} Pending Verification
+              </span>
+              <span className="inline-flex items-center gap-1 rounded bg-white/80 px-1.5 py-0.5 font-mono text-[10px] text-accent-learn">
+                <Lock className="h-2.5 w-2.5" />
+                Non-Deletable
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {pendingCourseAssignments.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => a.sourceModuleId && onOpenModuleFromTask?.(a.sourceModuleId)}
+                  className="inline-flex items-center gap-1 rounded-control border border-indigo-200 bg-surface px-2 py-1 font-mono text-[11px] font-semibold text-accent-learn hover:bg-indigo-50"
+                >
+                  {a.projectLabel || a.sourceModuleId}
+                  <ArrowUpRight className="h-3 w-3" />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Detailed Planned Task Composer */}
       {composerOpen ? (

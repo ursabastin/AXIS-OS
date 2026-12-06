@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   CALISTHENICS_WEEKLY_PLAN,
   computeBodyMetrics,
+  computePhysicalAnalytics,
   DEFAULT_PHYSICAL_PROFILE,
   GYM_WEEKLY_PLAN,
 } from "@/data/training-plans";
+import { UE58_LEARNING_MODULES } from "@/data/ue58-curriculum";
+import { buildCourseAssignmentTask, getCourseAssignmentTaskId } from "@/lib/logic/curriculum-engine";
 import {
   getNextMoneyStage,
   normalizeMoneyStage,
@@ -56,6 +59,56 @@ describe("Physical Recomposition & 7-Day Calisthenics/Cycling/Gym Engine", () =>
     expect(gymCounts.cycling).toBe(2);
     expect(gymCounts.mobility).toBe(1);
     expect(gymCounts.rest).toBe(1);
+  });
+
+  it("computes Physical Analytics hit/miss compliance and stretches growth timeline when fuel/recovery is missed", () => {
+    // 4 days where workouts are 100% hit, but Surplus & Sleep are missed every day
+    const analytics = computePhysicalAnalytics(DEFAULT_PHYSICAL_PROFILE, {
+      "2026-12-03": {
+        dateKey: "2026-12-03",
+        activities: [],
+        energyScore: 3,
+        sessionType: "cycling",
+        cyclingCompleted: true,
+        nutritionChecks: {
+          leanSurplusHit: false,
+          proteinTargetHit: true,
+          water3L: true,
+          sleep7Plus: false,
+        },
+        updatedAt: "2026-12-03T10:00:00.000Z",
+      },
+      "2026-12-04": {
+        dateKey: "2026-12-04",
+        activities: [],
+        energyScore: 3,
+        sessionType: "rest",
+        nutritionChecks: {
+          leanSurplusHit: false,
+          proteinTargetHit: true,
+          water3L: true,
+          sleep7Plus: false,
+        },
+        updatedAt: "2026-12-04T10:00:00.000Z",
+      },
+    });
+
+    expect(analytics.totalDaysLogged).toBe(2);
+    expect(analytics.workoutPct).toBe(100);
+    expect(analytics.fuelRecoveryPct).toBeLessThan(60);
+    expect(analytics.extraStretchWeeks).toBeGreaterThan(0);
+    expect(analytics.projectedWeeksToTarget).toBeGreaterThan(analytics.idealWeeksToTarget);
+  });
+
+  it("builds a locked, non-deletable Task Hub Planned Task from a completed UE 5.8 module", () => {
+    const mod = UE58_LEARNING_MODULES[0];
+    const task = buildCourseAssignmentTask(mod, "2026-12-06T12:00:00.000Z");
+    expect(task.id).toBe(getCourseAssignmentTaskId(mod.id));
+    expect(task.lockedFromCurriculum).toBe(true);
+    expect(task.sourceModuleId).toBe(mod.id);
+    expect(task.sourceStageId).toBe(mod.stageId);
+    expect(task.stage).toBe("idea"); // Planned Tasks section
+    expect(task.checklist?.length).toBeGreaterThanOrEqual(2);
   });
 });
 

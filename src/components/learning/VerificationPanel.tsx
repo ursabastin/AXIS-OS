@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Cpu,
   Laptop,
-  Lock,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -163,50 +162,23 @@ export function VerificationPanel({
   };
 
   if (!watchUnlocked) {
-    return (
-      <div className="rounded-card border border-border bg-surface p-4 shadow-card">
-        <div className="flex items-center gap-2 text-sm font-semibold text-ink-primary">
-          <Lock className="h-4 w-4 text-accent-learn" />
-          Verification Locked Until All Module Lessons Complete
-        </div>
-        <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
-          Complete every lesson in this module (no forward skipping) and study the Long-Form
-          Mastery Guide to unlock hands-on verification:
-        </p>
-        <div className="mt-3 space-y-2 text-xs">
-          <div className="flex items-center justify-between rounded-control border border-border bg-canvas px-3 py-2">
-            <span className="text-ink-secondary">Video Lessons (&ge;95% each)</span>
-            <span
-              className={`font-mono font-semibold ${
-                readiness.allVideosCompleted ? "text-accent-money" : "text-ink-primary"
-              }`}
-            >
-              {readiness.completedVideoLessons} / {readiness.totalVideoLessons} (
-              {readiness.overallWatchPct}%)
-            </span>
-          </div>
-          <div className="flex items-center justify-between rounded-control border border-border bg-canvas px-3 py-2">
-            <span className="text-ink-secondary">Long-Form Mastery Guide</span>
-            <span
-              className={`font-mono font-semibold ${
-                readiness.guideStudied ? "text-accent-money" : "text-accent-alert"
-              }`}
-            >
-              {readiness.guideStudied ? "STUDIED" : "PENDING"}
-            </span>
-          </div>
-        </div>
-      </div>
-    );
+    return null;
   }
 
   return (
     <div className="space-y-4 rounded-card border border-border bg-surface p-4 shadow-card">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <span className="rounded-control bg-accent-learn-soft px-2 py-0.5 text-[11px] font-semibold text-accent-learn">
-            Hands-On Gate
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-control bg-accent-learn-soft px-2 py-0.5 text-[11px] font-semibold text-accent-learn">
+              Hands-On Assignment Unlocked
+            </span>
+            {progress?.status !== "verified" ? (
+              <span className="rounded-control border border-border bg-canvas px-2 py-0.5 font-mono text-[10px] font-semibold text-ink-secondary">
+                Synced to Task Hub → Planned
+              </span>
+            ) : null}
+          </div>
           <h3 className="mt-1.5 text-sm font-semibold text-ink-primary">
             {module.verificationTaskTitle}
           </h3>

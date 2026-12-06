@@ -34,6 +34,7 @@ interface LearningStudioProps {
   isMobile: boolean;
   localVerifierUrl: string;
   localVerifierOnline: boolean;
+  focusedModuleId?: string | null;
   onUpsertProgress: (moduleId: string, patch: Partial<LearningModuleProgress>) => Promise<void>;
   onCreateTimestampNote: (moduleId: string, moduleTitle: string, timestampSec: number) => Promise<void>;
 }
@@ -53,6 +54,7 @@ export function LearningStudio({
   isMobile,
   localVerifierUrl,
   localVerifierOnline,
+  focusedModuleId,
   onUpsertProgress,
   onCreateTimestampNote,
 }: LearningStudioProps) {
@@ -85,6 +87,17 @@ export function LearningStudio({
       UE58_LEARNING_MODULES.find((m) => m.id === selectedModuleId) ?? UE58_LEARNING_MODULES[0],
     [selectedModuleId]
   );
+
+  // Jump cleanly to a specific module when opened from a Task Hub Course Assignment
+  useEffect(() => {
+    if (!focusedModuleId) return;
+    const match = UE58_LEARNING_MODULES.find((m) => m.id === focusedModuleId);
+    if (match) {
+      setActiveStageId(match.stageId);
+      setStageTrackFilter("all");
+      setSelectedModuleId(match.id);
+    }
+  }, [focusedModuleId]);
 
   // Reset sub-lesson tab cleanly whenever switching modules
   useEffect(() => {
@@ -305,13 +318,13 @@ export function LearningStudio({
         </div>
       ) : null}
 
-      {/* Main Split: 8-Col (or 12-Col when Video Expanded) Multi-Lesson Stepper + Video/Reader / 4-Col Dual Verifier */}
+      {/* Main Split: Full 12-Col calm focus until module study is complete; 8+4 Col once Verification unlocks */}
       <div className={isMobile ? "space-y-5" : "grid grid-cols-12 gap-5"}>
         <div
           className={
             isMobile
               ? "space-y-4"
-              : videoWindowMode === "expanded"
+              : !activeReadiness.readyForVerification || videoWindowMode === "expanded"
                 ? "col-span-12 space-y-4"
                 : "col-span-8 space-y-4"
           }
@@ -546,22 +559,24 @@ export function LearningStudio({
           </div>
         </div>
 
-        {/* Right Column: Dual Verification Gate */}
-        <div
-          className={
-            isMobile ? "" : videoWindowMode === "expanded" ? "col-span-12" : "col-span-4"
-          }
-        >
-          <VerificationPanel
-            key={activeModule.id}
-            module={activeModule}
-            progress={activeProgress}
-            isMobile={isMobile}
-            localVerifierUrl={localVerifierUrl}
-            localVerifierOnline={localVerifierOnline}
-            onVerificationUpdate={(patch) => onUpsertProgress(activeModule.id, patch)}
-          />
-        </div>
+        {/* Right Column: Appears ONLY when all module videos + Mastery Guide are complete */}
+        {activeReadiness.readyForVerification ? (
+          <div
+            className={
+              isMobile ? "" : videoWindowMode === "expanded" ? "col-span-12" : "col-span-4"
+            }
+          >
+            <VerificationPanel
+              key={activeModule.id}
+              module={activeModule}
+              progress={activeProgress}
+              isMobile={isMobile}
+              localVerifierUrl={localVerifierUrl}
+              localVerifierOnline={localVerifierOnline}
+              onVerificationUpdate={(patch) => onUpsertProgress(activeModule.id, patch)}
+            />
+          </div>
+        ) : null}
       </div>
     </div>
   );

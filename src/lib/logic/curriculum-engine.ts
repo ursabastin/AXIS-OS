@@ -1,4 +1,4 @@
-import type { LearningModule, LearningModuleProgress } from "@/types/domain";
+import type { LearningModule, LearningModuleProgress, MoneyTask } from "@/types/domain";
 
 /**
  * Computes which modules are unlocked across all 3 stages:
@@ -75,5 +75,68 @@ export function evaluateModuleReadiness(
     allVideosCompleted,
     guideStudied,
     readyForVerification,
+  };
+}
+
+export function getCourseAssignmentTaskId(moduleId: string): string {
+  return `ue_assignment_${moduleId}`;
+}
+
+/**
+ * Builds the locked, non-deletable Task Hub assignment automatically created in
+ * "Planned Tasks" the moment a module's videos (>=95% each) and Mastery Guide are completed.
+ */
+export function buildCourseAssignmentTask(
+  mod: LearningModule,
+  nowIso = new Date().toISOString()
+): MoneyTask {
+  const stageNum = mod.stageId.slice(1);
+  const checklist = [
+    {
+      id: `ue_step_${mod.id}_build`,
+      label: `Build hands-on deliverable: ${mod.verificationTaskTitle}`,
+      done: false,
+    },
+    ...(mod.localCheckSpec.requiresUe58
+      ? [
+          {
+            id: `ue_step_${mod.id}_local`,
+            label: `Verify UE 5.8 project on Windows PC (${mod.localCheckSpec.description})`,
+            done: false,
+          },
+        ]
+      : []),
+    {
+      id: `ue_step_${mod.id}_submit`,
+      label: "Submit screenshot & concept verification inside UE 5.8 Studio",
+      done: false,
+    },
+  ];
+
+  return {
+    id: getCourseAssignmentTaskId(mod.id),
+    streamId: "brain-os-social",
+    title: `${mod.id}: ${mod.verificationTaskTitle}`,
+    description: [
+      `Stage ${stageNum} • ${mod.id} (${mod.chapterLabel}) — ${mod.title}`,
+      `Section: ${mod.pillar}`,
+      "",
+      `Task: ${mod.verificationTaskInstructions}`,
+      `Acceptance Check: ${mod.localCheckSpec.description}`,
+    ].join("\n"),
+    projectLabel: `Stage ${stageNum} • ${mod.id}`,
+    priority: "high",
+    targetOutcome: `Verify ${mod.id} in UE 5.8 Studio to unlock the next module.`,
+    checklist,
+    microFirstStep: `Open Unreal Engine 5.8.4 and start "${mod.verificationTaskTitle}".`,
+    stage: "idea", // Starts inside Task Hub -> Planned Tasks
+    actionType: "builder",
+    ignitionMinutesCompleted: 0,
+    lockedFromCurriculum: true,
+    sourceModuleId: mod.id,
+    sourceStageId: mod.stageId,
+    sourceModuleSection: `${mod.chapterLabel} • ${mod.pillar}`,
+    createdAt: nowIso,
+    updatedAt: nowIso,
   };
 }

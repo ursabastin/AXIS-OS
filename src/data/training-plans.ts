@@ -2,6 +2,7 @@ import type {
   DaySessionType,
   ExerciseSetLog,
   NutritionChecks,
+  PhysicalDayLog,
   PhysicalProfile,
   TrainingMode,
 } from "@/types/domain";
@@ -326,5 +327,231 @@ export function computeBodyMetrics(profile: PhysicalProfile): BodyRecompMetrics 
     proteinTargetG,
     weeklyGainRangeKg: "+0.25 to +0.35 kg / wk",
     milestones,
+  };
+}
+
+export interface PhysicalDayAuditRow {
+  dateKey: string;
+  sessionLabel: string;
+  workoutHit: boolean;
+  surplusHit: boolean;
+  proteinHit: boolean;
+  waterHit: boolean;
+  sleepHit: boolean;
+  weightKg?: number;
+}
+
+export interface PhysicalPillarStat {
+  key: "workout" | "surplus" | "protein" | "water" | "sleep";
+  label: string;
+  hits: number;
+  misses: number;
+  pct: number;
+}
+
+export interface PhysicalAnalyticsSummary {
+  totalDaysLogged: number;
+  pillars: PhysicalPillarStat[];
+  dayRows: PhysicalDayAuditRow[];
+  workoutPct: number;
+  fuelRecoveryPct: number;
+  effectiveGrowthEfficiencyPct: number;
+  idealWeeksToTarget: number;
+  projectedWeeksToTarget: number | null;
+  extraStretchWeeks: number | null;
+  projectedKgPerWeek: number;
+  bottleneckLabel: string;
+  verdictMessage: string;
+}
+
+/**
+ * Evaluates actual Hit vs. Miss compliance across Exercise, Clean Calorie Surplus,
+ * Protein Target, Hydration, and Deep Recovery Sleep — and calculates how missed
+ * fuel/recovery stretches the timeline to your target lean body weight even if you exercise.
+ */
+export function computePhysicalAnalytics(
+  profile: PhysicalProfile,
+  logs: Record<string, PhysicalDayLog>,
+  windowDays = 14
+): PhysicalAnalyticsSummary {
+  const sorted = Object.values(logs)
+    .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+    .slice(0, windowDays);
+
+  const metrics = computeBodyMetrics(profile);
+  const idealRateKgPerWeek = 0.3;
+  const idealWeeksToTarget =
+    metrics.kgRemaining <= 0 ? 0 : Math.ceil(metrics.kgRemaining / idealRateKgPerWeek);
+
+  if (sorted.length === 0) {
+    return {
+      totalDaysLogged: 0,
+      pillars: [
+        { key: "workout", label: "Exercise / Morning Cycling", hits: 0, misses: 0, pct: 0 },
+        { key: "surplus", label: "Clean Calorie Surplus", hits: 0, misses: 0, pct: 0 },
+        { key: "protein", label: "Protein Target", hits: 0, misses: 0, pct: 0 },
+        { key: "water", label: "Hydration (3.0 L)", hits: 0, misses: 0, pct: 0 },
+        { key: "sleep", label: "Deep Recovery Sleep (7.5h+)", hits: 0, misses: 0, pct: 0 },
+      ],
+      dayRows: [],
+      workoutPct: 0,
+      fuelRecoveryPct: 0,
+      effectiveGrowthEfficiencyPct: 0,
+      idealWeeksToTarget,
+      projectedWeeksToTarget: null,
+      extraStretchWeeks: null,
+      projectedKgPerWeek: 0,
+      bottleneckLabel: "No days logged yet",
+      verdictMessage:
+        "Start checking off today's workout, calorie surplus, protein, water, and sleep to measure your real growth trajectory.",
+    };
+  }
+
+  let workoutHits = 0;
+  let surplusHits = 0;
+  let proteinHits = 0;
+  let waterHits = 0;
+  let sleepHits = 0;
+
+  const dayRows: PhysicalDayAuditRow[] = sorted.map((day) => {
+    const exList = day.exercises ?? [];
+    const exDone = exList.filter((e) => e.completed).length;
+    let workoutHit = false;
+    let sessionLabel = "Session";
+
+    if (day.sessionType === "cycling") {
+      workoutHit = Boolean(day.cyclingCompleted);
+      sessionLabel = "AM Cycling";
+    } else if (day.sessionType === "rest") {
+      workoutHit = true;
+      sessionLabel = "Rest Day";
+    } else if (exList.length > 0) {
+      workoutHit = exDone >= Math.ceil(exList.length * 0.7);
+      sessionLabel =
+        day.sessionType === "mobility"
+          ? "Mobility"
+          : day.trainingModeUsed === "gym"
+            ? "Gym"
+            : "Calisthenics";
+    } else if (day.activities && day.activities.length > 0) {
+      workoutHit = day.activities.some((a) => a.completed);
+      sessionLabel = "Movement";
+    }
+
+    const checks = day.nutritionChecks ?? DEFAULT_NUTRITION_CHECKS;
+    const surplusHit = Boolean(checks.leanSurplusHit);
+    const proteinHit = Boolean(checks.proteinTargetHit);
+    const waterHit = Boolean(checks.water3L);
+    const sleepHit = Boolean(checks.sleep7Plus);
+
+    if (workoutHit) workoutHits += 1;
+    if (surplusHit) surplusHits += 1;
+    if (proteinHit) proteinHits += 1;
+    if (waterHit) waterHits += 1;
+    if (sleepHit) sleepHits += 1;
+
+    return {
+      dateKey: day.dateKey,
+      sessionLabel,
+      workoutHit,
+      surplusHit,
+      proteinHit,
+      waterHit,
+      sleepHit,
+      weightKg: day.weightKg,
+    };
+  });
+
+  const n = sorted.length;
+  const pct = (hits: number) => Math.round((hits / n) * 100);
+
+  const workoutPct = pct(workoutHits);
+  const surplusPct = pct(surplusHits);
+  const proteinPct = pct(proteinHits);
+  const waterPct = pct(waterHits);
+  const sleepPct = pct(sleepHits);
+
+  const pillars: PhysicalPillarStat[] = [
+    { key: "workout", label: "Exercise / Morning Cycling", hits: workoutHits, misses: n - workoutHits, pct: workoutPct },
+    { key: "surplus", label: "Clean Calorie Surplus", hits: surplusHits, misses: n - surplusHits, pct: surplusPct },
+    { key: "protein", label: "Protein Target", hits: proteinHits, misses: n - proteinHits, pct: proteinPct },
+    { key: "water", label: "Hydration (3.0 L)", hits: waterHits, misses: n - waterHits, pct: waterPct },
+    { key: "sleep", label: "Deep Recovery Sleep (7.5h+)", hits: sleepHits, misses: n - sleepHits, pct: sleepPct },
+  ];
+
+  // Clean lean-muscle synthesis depends heavily on Surplus (35%), Protein (35%), Sleep (20%), Hydration (10%)
+  const fuelRecoveryPct = Math.round(
+    surplusPct * 0.35 + proteinPct * 0.35 + sleepPct * 0.2 + waterPct * 0.1
+  );
+  // Even if exercise is 100%, missing fuel/recovery caps actual tissue growth
+  const effectiveGrowthEfficiencyPct = Math.round(workoutPct * 0.3 + fuelRecoveryPct * 0.7);
+  const projectedKgPerWeek = Number(
+    (idealRateKgPerWeek * (effectiveGrowthEfficiencyPct / 100)).toFixed(2)
+  );
+
+  const weakest = [...pillars].sort((a, b) => a.pct - b.pct)[0];
+
+  if (metrics.kgRemaining <= 0) {
+    return {
+      totalDaysLogged: n,
+      pillars,
+      dayRows,
+      workoutPct,
+      fuelRecoveryPct,
+      effectiveGrowthEfficiencyPct,
+      idealWeeksToTarget: 0,
+      projectedWeeksToTarget: 0,
+      extraStretchWeeks: 0,
+      projectedKgPerWeek,
+      bottleneckLabel: weakest.label,
+      verdictMessage: "Target weight achieved. Keep hitting protein, training, and sleep to stay lean and strong.",
+    };
+  }
+
+  if (effectiveGrowthEfficiencyPct < 20 || projectedKgPerWeek <= 0.04) {
+    return {
+      totalDaysLogged: n,
+      pillars,
+      dayRows,
+      workoutPct,
+      fuelRecoveryPct,
+      effectiveGrowthEfficiencyPct,
+      idealWeeksToTarget,
+      projectedWeeksToTarget: null,
+      extraStretchWeeks: null,
+      projectedKgPerWeek,
+      bottleneckLabel: weakest.label,
+      verdictMessage:
+        workoutPct >= 60
+          ? `Warning: You are hitting ${workoutPct}% of workouts, but only ${fuelRecoveryPct}% of fuel & recovery. Training without calorie surplus, protein, and sleep stalls growth indefinitely.`
+          : `Growth is currently stalled (${effectiveGrowthEfficiencyPct}% efficiency). Fix ${weakest.label} first to start gaining clean mass.`,
+    };
+  }
+
+  const projectedWeeksToTarget = Math.ceil(metrics.kgRemaining / projectedKgPerWeek);
+  const extraStretchWeeks = Math.max(0, projectedWeeksToTarget - idealWeeksToTarget);
+
+  let verdictMessage = `On track! Your ${effectiveGrowthEfficiencyPct}% compliance keeps you close to the ideal ${idealWeeksToTarget}-week clean growth timeline.`;
+  if (extraStretchWeeks > 0) {
+    if (workoutPct > fuelRecoveryPct + 15) {
+      verdictMessage = `Even though you hit ${workoutPct}% of workouts, missing fuel & recovery (${fuelRecoveryPct}%) stretches your ${profile.targetWeightKg} kg goal by +${extraStretchWeeks} extra weeks (from ${idealWeeksToTarget}w to ${projectedWeeksToTarget}w). Biggest leak: ${weakest.label} (${weakest.pct}%).`;
+    } else {
+      verdictMessage = `At ${effectiveGrowthEfficiencyPct}% overall consistency, your ${profile.targetWeightKg} kg target stretches by +${extraStretchWeeks} extra weeks (${idealWeeksToTarget}w ideal -> ${projectedWeeksToTarget}w projected). Fix ${weakest.label} (${weakest.pct}%) to pull the timeline back.`;
+    }
+  }
+
+  return {
+    totalDaysLogged: n,
+    pillars,
+    dayRows,
+    workoutPct,
+    fuelRecoveryPct,
+    effectiveGrowthEfficiencyPct,
+    idealWeeksToTarget,
+    projectedWeeksToTarget,
+    extraStretchWeeks,
+    projectedKgPerWeek,
+    bottleneckLabel: weakest.label,
+    verdictMessage,
   };
 }

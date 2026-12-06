@@ -3,6 +3,8 @@
 import React, { useMemo, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
+  BarChart3,
   Bike,
   CheckCircle2,
   Cloud,
@@ -15,6 +17,7 @@ import {
   Target,
   TrendingUp,
   X,
+  XCircle,
 } from "lucide-react";
 import type {
   ExerciseSetLog,
@@ -26,6 +29,7 @@ import type {
 import {
   buildExerciseLogsFromTemplate,
   computeBodyMetrics,
+  computePhysicalAnalytics,
   DEFAULT_NUTRITION_CHECKS,
   DEFAULT_PHYSICAL_PROFILE,
   getDayPlanByDayIndex,
@@ -51,6 +55,7 @@ export function PhysicalTracker({
   const todayKey = getTodayDateKey();
   const todayDayIndex = new Date().getDay();
 
+  const [activeView, setActiveView] = useState<"plan" | "analytics">("plan");
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(todayDayIndex);
   const [showGymModal, setShowGymModal] = useState(false);
   const [editingGoal, setEditingGoal] = useState(false);
@@ -64,6 +69,10 @@ export function PhysicalTracker({
   const [savingCloud, setSavingCloud] = useState(false);
 
   const metrics = useMemo(() => computeBodyMetrics(activeProfile), [activeProfile]);
+  const analytics = useMemo(
+    () => computePhysicalAnalytics(activeProfile, logs, 14),
+    [activeProfile, logs]
+  );
   const weeklyPlan = useMemo(() => getWeeklyPlanForMode(mode), [mode]);
   const activeDayPlan = useMemo(
     () => getDayPlanByDayIndex(mode, selectedDayIndex),
@@ -295,6 +304,36 @@ export function PhysicalTracker({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Clean 2-Tab Switcher: Today & Plan vs Analytics */}
+          <div className="inline-flex rounded-control border border-border bg-surface p-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveView("plan")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-control px-3 py-1.5 text-xs font-semibold transition",
+                activeView === "plan"
+                  ? "bg-ink-primary text-white"
+                  : "text-ink-secondary hover:text-ink-primary"
+              )}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              Today &amp; Plan
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("analytics")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-control px-3 py-1.5 text-xs font-semibold transition",
+                activeView === "analytics"
+                  ? "bg-ink-primary text-white"
+                  : "text-ink-secondary hover:text-ink-primary"
+              )}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              Analytics
+            </button>
+          </div>
+
           {mode === "calisthenics" ? (
             <button
               type="button"
@@ -320,6 +359,209 @@ export function PhysicalTracker({
         </div>
       </div>
 
+      {activeView === "analytics" ? (
+        <div className="space-y-4">
+          {/* Honest Growth Timeline Stretch Forecast */}
+          <div className="rounded-card border border-border bg-surface p-4 shadow-card sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-semibold text-ink-primary">
+                  <BarChart3 className="h-4 w-4 text-accent-physical" />
+                  Clean Growth Forecast &amp; Compliance Audit
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  Based on your last {analytics.totalDaysLogged} logged day
+                  {analytics.totalDaysLogged === 1 ? "" : "s"} (Workout + Calorie Surplus + Protein +
+                  Hydration + Deep Sleep).
+                </p>
+              </div>
+              <span className="rounded-control border border-border bg-canvas px-2.5 py-1 font-mono text-xs font-semibold text-ink-primary">
+                Growth Efficiency: {analytics.effectiveGrowthEfficiencyPct}%
+              </span>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-control border border-border bg-canvas p-3">
+                <div className="text-[11px] font-medium text-ink-muted">
+                  Ideal Timeline (100% Fuel + Sleep)
+                </div>
+                <div className="mt-1 font-mono text-lg font-bold text-ink-primary">
+                  {analytics.idealWeeksToTarget} weeks
+                </div>
+                <div className="text-[11px] text-ink-secondary">
+                  at +0.30 kg/wk to reach {activeProfile.targetWeightKg} kg
+                </div>
+              </div>
+
+              <div className="rounded-control border border-border bg-canvas p-3">
+                <div className="text-[11px] font-medium text-ink-muted">
+                  Actual Projected Timeline
+                </div>
+                <div
+                  className={cn(
+                    "mt-1 font-mono text-lg font-bold",
+                    analytics.projectedWeeksToTarget === null
+                      ? "text-accent-danger"
+                      : (analytics.extraStretchWeeks ?? 0) > 4
+                        ? "text-accent-alert"
+                        : "text-accent-physical"
+                  )}
+                >
+                  {analytics.projectedWeeksToTarget === null
+                    ? "Stalled"
+                    : `${analytics.projectedWeeksToTarget} weeks`}
+                </div>
+                <div className="text-[11px] text-ink-secondary">
+                  {analytics.projectedWeeksToTarget === null
+                    ? "Missing surplus/protein/sleep halts mass gain"
+                    : `~+${analytics.projectedKgPerWeek} kg/wk at current compliance`}
+                </div>
+              </div>
+
+              <div className="rounded-control border border-border bg-canvas p-3">
+                <div className="text-[11px] font-medium text-ink-muted">Timeline Stretch Delay</div>
+                <div
+                  className={cn(
+                    "mt-1 font-mono text-lg font-bold",
+                    analytics.extraStretchWeeks === null || analytics.extraStretchWeeks > 0
+                      ? "text-accent-danger"
+                      : "text-accent-money"
+                  )}
+                >
+                  {analytics.extraStretchWeeks === null
+                    ? "Indefinite"
+                    : analytics.extraStretchWeeks === 0
+                      ? "0 weeks (On Track)"
+                      : `+${analytics.extraStretchWeeks} extra weeks`}
+                </div>
+                <div className="text-[11px] text-ink-secondary">
+                  Weakest pillar: <strong className="text-ink-primary">{analytics.bottleneckLabel}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div
+              className={cn(
+                "mt-4 flex items-start gap-2.5 rounded-control border p-3 text-xs leading-relaxed",
+                analytics.extraStretchWeeks === null || (analytics.extraStretchWeeks ?? 0) > 4
+                  ? "border-amber-200 bg-accent-alert-soft text-ink-primary"
+                  : "border-teal-200 bg-accent-physical-soft text-ink-primary"
+              )}
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent-alert" />
+              <span>{analytics.verdictMessage}</span>
+            </div>
+          </div>
+
+          {/* Per-Pillar Hit vs. Miss Rates */}
+          <div className="rounded-card border border-border bg-surface p-4 shadow-card sm:p-5">
+            <h3 className="text-sm font-semibold text-ink-primary">
+              Hit vs. Miss Breakdown (5 Non-Negotiable Growth Pillars)
+            </h3>
+            <div className="mt-3 space-y-3">
+              {analytics.pillars.map((p) => (
+                <div key={p.key} className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-ink-primary">{p.label}</span>
+                    <span className="font-mono text-ink-secondary">
+                      Hit <strong className="text-accent-money">{p.hits}</strong> • Missed{" "}
+                      <strong className={p.misses > 0 ? "text-accent-danger" : "text-ink-muted"}>
+                        {p.misses}
+                      </strong>{" "}
+                      ({p.pct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-control bg-surface-subtle">
+                    <div
+                      className={cn(
+                        "h-full rounded-control transition-all",
+                        p.pct >= 80
+                          ? "bg-accent-physical"
+                          : p.pct >= 50
+                            ? "bg-amber-500"
+                            : "bg-accent-danger"
+                      )}
+                      style={{ width: `${p.pct}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Day-by-Day Hit / Miss Matrix */}
+          <div className="rounded-card border border-border bg-surface p-4 shadow-card sm:p-5">
+            <h3 className="text-sm font-semibold text-ink-primary">
+              Daily Compliance Matrix (Last {analytics.dayRows.length} Logged Days)
+            </h3>
+            {analytics.dayRows.length === 0 ? (
+              <p className="mt-3 rounded-control border border-dashed border-border bg-canvas p-4 text-center text-xs text-ink-muted">
+                No days logged yet. Complete exercises and check off Surplus, Protein, Water, and
+                Sleep on the Today &amp; Plan tab.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-[460px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border text-[11px] text-ink-muted">
+                      <th className="py-2 pr-2 font-medium">Date</th>
+                      <th className="py-2 px-2 font-medium">Workout</th>
+                      <th className="py-2 px-2 text-center font-medium">Surplus</th>
+                      <th className="py-2 px-2 text-center font-medium">Protein</th>
+                      <th className="py-2 px-2 text-center font-medium">Water</th>
+                      <th className="py-2 px-2 text-center font-medium">Sleep</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/70">
+                    {analytics.dayRows.map((row) => (
+                      <tr key={row.dateKey}>
+                        <td className="py-2 pr-2 font-mono text-ink-secondary">
+                          {row.dateKey}
+                          {typeof row.weightKg === "number" ? ` (${row.weightKg}kg)` : ""}
+                        </td>
+                        <td className="py-2 px-2">
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium",
+                              row.workoutHit
+                                ? "bg-accent-money-soft text-accent-money"
+                                : "bg-accent-danger-soft text-accent-danger"
+                            )}
+                          >
+                            {row.workoutHit ? (
+                              <CheckCircle2 className="h-3 w-3" />
+                            ) : (
+                              <XCircle className="h-3 w-3" />
+                            )}
+                            {row.sessionLabel}
+                          </span>
+                        </td>
+                        {(
+                          [
+                            row.surplusHit,
+                            row.proteinHit,
+                            row.waterHit,
+                            row.sleepHit,
+                          ] as const
+                        ).map((hit, idx) => (
+                          <td key={idx} className="py-2 px-2 text-center">
+                            {hit ? (
+                              <CheckCircle2 className="mx-auto h-4 w-4 text-accent-money" />
+                            ) : (
+                              <XCircle className="mx-auto h-4 w-4 text-accent-danger/80" />
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Body Recomposition & Weight Goal Strip (48 kg / 172 cm -> Clean Target) */}
       <div className="w-full min-w-0 overflow-hidden rounded-card border border-border bg-surface p-3.5 shadow-card sm:p-4">
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -892,6 +1134,8 @@ export function PhysicalTracker({
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* "Gym is Starting" Mode Transition Modal */}
       {showGymModal ? (

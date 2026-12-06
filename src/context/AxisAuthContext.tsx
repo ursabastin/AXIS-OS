@@ -52,6 +52,10 @@ interface AxisDesktopBridge {
     engine?: { found: boolean; versionString?: string };
     error?: string;
   }>;
+  minimizeWindow?: () => Promise<void>;
+  toggleMaximizeWindow?: () => Promise<boolean>;
+  isWindowMaximized?: () => Promise<boolean>;
+  closeWindow?: () => Promise<void>;
 }
 
 declare global {

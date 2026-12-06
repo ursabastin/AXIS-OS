@@ -169,6 +169,28 @@ function registerIpcHandlers(runtimeEnv) {
     return inspectUeProject(payload, { engineDir, projectsRoot, sharedSecret });
   });
 
+  ipcMain.handle("window:minimize", () => {
+    mainWindow?.minimize();
+  });
+
+  ipcMain.handle("window:toggle-maximize", () => {
+    if (!mainWindow) return false;
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+      return false;
+    }
+    mainWindow.maximize();
+    return true;
+  });
+
+  ipcMain.handle("window:is-maximized", () => {
+    return Boolean(mainWindow?.isMaximized());
+  });
+
+  ipcMain.handle("window:close", () => {
+    mainWindow?.close();
+  });
+
   // Opens user's real Chrome/Edge browser to complete Google Sign-In cleanly (zero Electron popup bugs!)
   ipcMain.handle("auth:google-signin", async () => {
     if (pendingAuth) {
@@ -207,7 +229,8 @@ async function createWindow() {
     height: 880,
     minWidth: 1024,
     minHeight: 700,
-    title: "AxisOS — Personal Execution & UE 5.8 Mastery OS",
+    frame: false,
+    title: "AxisOS",
     backgroundColor: "#FAF9F7",
     icon: path.join(__dirname, "..", "build", "icon.png"),
     webPreferences: {

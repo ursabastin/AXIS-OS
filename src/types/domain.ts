@@ -81,6 +81,11 @@ export interface MoneyTask {
   ignitionMinutesCompleted: number;
   revenueInr?: number;
   blueprintId?: string;
+  /** Connected UE 5.8 Mastery Assignment lock fields (auto-created on module study completion, non-deletable) */
+  lockedFromCurriculum?: boolean;
+  sourceModuleId?: string;
+  sourceStageId?: LearningStageId;
+  sourceModuleSection?: string;
   dueAt?: string;
   completedAt?: string;
   createdAt: string;
@@ -256,6 +261,8 @@ export interface QuickNote {
   title: string;
   contentMd: string;
   domain: NoteDomain;
+  /** Cloud-synced compressed JPEG data URL (<= ~200 KB) so images sync live between Desktop & Android */
+  imageDataUrl?: string;
   linkedModuleId?: string;
   videoTimestampSec?: number;
   createdAt: string;

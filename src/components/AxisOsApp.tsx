@@ -18,10 +18,17 @@ import {
   updateDailyTask,
   updateMoneyTask,
   updateQuickNote,
+  upsertCourseAssignmentTask,
   upsertLearningProgress,
   upsertPhysicalDayLog,
   upsertPhysicalProfile,
 } from "@/lib/firebase/store";
+import { UE58_LEARNING_MODULES } from "@/data/ue58-curriculum";
+import {
+  buildCourseAssignmentTask,
+  evaluateModuleReadiness,
+  getCourseAssignmentTaskId,
+} from "@/lib/logic/curriculum-engine";
 import { getOverduePendingTasks } from "@/lib/logic/daily-accountability";
 import { computeExecutionMetrics } from "@/lib/logic/money-psychology";
 import type {
@@ -53,6 +60,7 @@ export function AxisOsApp() {
 
   const [isMobile, setIsMobile] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("today");
+  const [focusedModuleId, setFocusedModuleId] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [localVerifierOnline, setLocalVerifierOnline] = useState(false);
 
@@ -120,6 +128,33 @@ export function AxisOsApp() {
     };
   }, [uid]);
 
+  // Seamless Two-Way Sync: Completing a UE 5.8 module's videos + guide auto-queues a
+  // non-deletable assignment in Task Hub -> Planned Tasks, and verifying auto-finishes it.
+  useEffect(() => {
+    if (!uid) return;
+    const taskById = new Map(moneyTasks.map((t) => [t.id, t]));
+    const nowIso = new Date().toISOString();
+
+    for (const mod of UE58_LEARNING_MODULES) {
+      const prog = learningProgress[mod.id];
+      if (!prog) continue;
+      const readiness = evaluateModuleReadiness(mod, prog);
+      const taskId = getCourseAssignmentTaskId(mod.id);
+      const existing = taskById.get(taskId);
+
+      if (prog.status === "verified") {
+        if (existing && existing.stage !== "published" && existing.stage !== "done") {
+          void updateMoneyTask(uid, taskId, {
+            stage: "published",
+            completedAt: prog.verifiedAt ?? nowIso,
+          });
+        }
+      } else if (readiness.readyForVerification && !existing) {
+        void upsertCourseAssignmentTask(uid, buildCourseAssignmentTask(mod, nowIso));
+      }
+    }
+  }, [uid, learningProgress, moneyTasks]);
+
   const overdueTasks = useMemo(
     () => getOverduePendingTasks(dailyTasks, nowTick),
     [dailyTasks, nowTick]
@@ -133,6 +168,11 @@ export function AxisOsApp() {
 
   const handleQuickCaptureDaily = useCallback(() => {
     setActiveTab("today");
+  }, []);
+
+  const handleOpenModuleFromTask = useCallback((moduleId: string) => {
+    setFocusedModuleId(moduleId);
+    setActiveTab("learn");
   }, []);
 
   const handleCreateTimestampNote = useCallback(
@@ -175,7 +215,12 @@ export function AxisOsApp() {
             await createMoneyTask(uid, task);
           }}
           onUpdateTask={(id, patch) => updateMoneyTask(uid, id, patch)}
-          onDeleteTask={(id) => deleteMoneyTask(uid, id)}
+          onDeleteTask={async (id) => {
+            const target = moneyTasks.find((t) => t.id === id);
+            if (target?.lockedFromCurriculum) return;
+            await deleteMoneyTask(uid, id);
+          }}
+          onOpenModuleFromTask={handleOpenModuleFromTask}
         />
       )}
 
@@ -185,6 +230,7 @@ export function AxisOsApp() {
           isMobile={isMobile}
           localVerifierUrl={LOCAL_VERIFIER_URL}
           localVerifierOnline={localVerifierOnline}
+          focusedModuleId={focusedModuleId}
           onUpsertProgress={(modId, patch) => upsertLearningProgress(uid, modId, patch)}
           onCreateTimestampNote={handleCreateTimestampNote}
         />
@@ -239,7 +285,6 @@ export function AxisOsApp() {
           ownerEmail={ownerEmail}
           runningTaskCount={moneyMetrics.runningCount}
           finishedTaskCount={moneyMetrics.finishedCount}
-          localVerifierOnline={localVerifierOnline}
           pendingDailyCount={pendingDailyCount}
           onQuickCaptureDaily={handleQuickCaptureDaily}
           onSignOut={signOutOwner}
