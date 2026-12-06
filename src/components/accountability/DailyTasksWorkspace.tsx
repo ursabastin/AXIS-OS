@@ -27,7 +27,6 @@ import {
   computeAccountabilityIntegrity,
   sortPendingDailyTasks,
 } from "@/lib/logic/daily-accountability";
-import { PROJECT_CATALOG } from "@/data/project-catalog";
 import { cn, getTodayDateKey } from "@/lib/utils";
 
 interface DailyTasksWorkspaceProps {
@@ -40,9 +39,10 @@ interface DailyTasksWorkspaceProps {
 
 const CATEGORY_OPTIONS: { id: DailyTaskCategory; label: string }[] = [
   { id: "general", label: "General" },
-  { id: "physical", label: "Physical" },
-  { id: "gamedev", label: "UE 5.8" },
-  ...PROJECT_CATALOG.map((p) => ({ id: p.id as DailyTaskCategory, label: p.name })),
+  { id: "personal", label: "Personal" },
+  { id: "family", label: "Family" },
+  { id: "errands", label: "Errands" },
+  { id: "health", label: "Health" },
 ];
 
 function getCategoryLabel(cat?: DailyTaskCategory): string {
@@ -218,10 +218,9 @@ export function DailyTasksWorkspace({
       {/* Header + Execution Integrity Counters */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-ink-primary">Daily Tasks &amp; Accountability</h1>
-          <p className="text-sm text-ink-secondary">
-            Capture commitments with priorities, project tags, daily anchors, and sub-steps. Missed
-            deadlines still trigger the mandatory sign-off gate.
+          <h1 className="text-xl font-semibold text-ink-primary">Daily To-Do &amp; Accountability</h1>
+          <p className="text-xs text-ink-secondary sm:text-sm">
+            Isolated daily personal to-dos. Missed deadlines trigger the mandatory sign-off gate.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
@@ -288,7 +287,7 @@ export function DailyTasksWorkspace({
           </div>
           <div className="md:col-span-3">
             <label className="block text-xs font-medium text-ink-secondary">
-              Project / Area
+              Category
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as DailyTaskCategory)}
@@ -312,7 +311,7 @@ export function DailyTasksWorkspace({
                 type="datetime-local"
                 value={dueLocal}
                 onChange={(e) => setDueLocal(e.target.value)}
-                className="rounded-control border border-border-strong bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none focus:border-ink-primary focus:bg-surface"
+                className="w-full rounded-control border border-border-strong bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none focus:border-ink-primary focus:bg-surface sm:w-auto"
               />
               {(
                 [

@@ -226,9 +226,8 @@ export function AxisOsApp() {
         <MobileShell
           activeTab={activeTab}
           onSelectTab={setActiveTab}
-          msuDoneToday={moneyMetrics.msuDoneToday}
+          runningTaskCount={moneyMetrics.runningCount}
           pendingDailyCount={pendingDailyCount}
-          onQuickCaptureDaily={handleQuickCaptureDaily}
           onSignOut={signOutOwner}
         >
           {activeView}
@@ -238,8 +237,8 @@ export function AxisOsApp() {
           activeTab={activeTab}
           onSelectTab={setActiveTab}
           ownerEmail={ownerEmail}
-          earnerRatioPct={moneyMetrics.earnerRatioPct}
-          msuDoneToday={moneyMetrics.msuDoneToday}
+          runningTaskCount={moneyMetrics.runningCount}
+          finishedTaskCount={moneyMetrics.finishedCount}
           localVerifierOnline={localVerifierOnline}
           pendingDailyCount={pendingDailyCount}
           onQuickCaptureDaily={handleQuickCaptureDaily}

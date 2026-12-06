@@ -2,32 +2,31 @@
 
 import React, { useMemo, useState } from "react";
 import {
-  ArrowRight,
+  Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Edit3,
   Flame,
-  FolderGit2,
-  IndianRupee,
   ListChecks,
+  Play,
   Plus,
+  RotateCcw,
   Sparkles,
+  Target,
   Trash2,
+  X,
 } from "lucide-react";
 import type {
-  MoneyActionType,
-  MoneyStreamId,
+  DailySubStep,
+  DailyTaskPriority,
   MoneyTask,
 } from "@/types/domain";
 import {
-  getNextMoneyStage,
-  getProjectById,
-  getProjectName,
-  normalizeMoneyStage,
-  PROJECT_CATALOG,
-  type ProjectBlueprintItem,
-} from "@/data/project-catalog";
-import { computeExecutionMetrics, isMoneyTaskShipped } from "@/lib/logic/money-psychology";
+  computeExecutionMetrics,
+  getTaskHubSection,
+  type TaskHubSection,
+} from "@/lib/logic/money-psychology";
 import { runFrictionBreaker } from "@/lib/ai/gemini-client";
 import { TwoMinuteIgnition } from "@/components/money/TwoMinuteIgnition";
 import { cn } from "@/lib/utils";
@@ -40,12 +39,20 @@ interface MoneyExecutionHubProps {
   onDeleteTask: (taskId: string) => Promise<void>;
 }
 
-const UNIFIED_ALL_STAGES = [
-  { id: "idea" as const, label: "Backlog / Idea" },
-  { id: "script" as const, label: "Plan / Script" },
-  { id: "produce" as const, label: "Build / Produce" },
-  { id: "published" as const, label: "Shipped (MSU)" },
-];
+const PRIORITY_BADGE: Record<DailyTaskPriority, string> = {
+  urgent: "border-red-200 bg-accent-danger-soft text-accent-danger",
+  high: "border-amber-200 bg-accent-alert-soft text-accent-alert",
+  normal: "border-border bg-surface-subtle text-ink-secondary",
+};
+
+const QUICK_PROJECT_CHIPS = ["Brain OS", "Nest of Picks"];
+
+function resolveProjectTag(task: MoneyTask): string | null {
+  if (task.projectLabel && task.projectLabel.trim()) return task.projectLabel.trim();
+  if (task.streamId === "brain-os-social") return "Brain OS";
+  if (task.streamId === "nestofpicks") return "Nest of Picks";
+  return null;
+}
 
 export function MoneyExecutionHub({
   tasks,
@@ -54,113 +61,166 @@ export function MoneyExecutionHub({
   onUpdateTask,
   onDeleteTask,
 }: MoneyExecutionHubProps) {
-  const [selectedView, setSelectedView] = useState<"all" | MoneyStreamId>("brain-os-social");
-  const [newTaskStream, setNewTaskStream] = useState<MoneyStreamId>("brain-os-social");
+  const [activeSection, setActiveSection] = useState<TaskHubSection>("planned");
+  const [composerOpen, setComposerOpen] = useState(false);
+
+  // Detailed Plan Composer State
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [projectLabel, setProjectLabel] = useState("");
+  const [priority, setPriority] = useState<DailyTaskPriority>("normal");
+  const [targetOutcome, setTargetOutcome] = useState("");
   const [microFirstStep, setMicroFirstStep] = useState("");
-  const [actionType, setActionType] = useState<MoneyActionType>("earner");
-  const [revenueInput, setRevenueInput] = useState("");
-  const [showBlueprints, setShowBlueprints] = useState(true);
-  const [ignitingTaskId, setIgnitingTaskId] = useState<string | null>(null);
-  const [breakingId, setBreakingId] = useState<string | null>(null);
+  const [dueDate, setDueDate] = useState("");
+  const [draftChecklistText, setDraftChecklistText] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const activeProject = useMemo(
-    () => (selectedView === "all" ? null : getProjectById(selectedView)),
-    [selectedView]
+  // Card UI state
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editProjectLabel, setEditProjectLabel] = useState("");
+  const [editTargetOutcome, setEditTargetOutcome] = useState("");
+  const [editPriority, setEditPriority] = useState<DailyTaskPriority>("normal");
+  const [editDueDate, setEditDueDate] = useState("");
+  const [newStepDrafts, setNewStepDrafts] = useState<Record<string, string>>({});
+
+  const [ignitingTaskId, setIgnitingTaskId] = useState<string | null>(null);
+  const [breakingId, setBreakingId] = useState<string | null>(null);
+
+  const metrics = useMemo(() => computeExecutionMetrics(tasks), [tasks]);
+
+  const plannedTasks = useMemo(
+    () => tasks.filter((t) => getTaskHubSection(t) === "planned"),
+    [tasks]
   );
-
-  const formStreamId: MoneyStreamId = selectedView === "all" ? newTaskStream : selectedView;
-  const formProject = useMemo(() => getProjectById(formStreamId), [formStreamId]);
-
-  const globalMetrics = useMemo(() => computeExecutionMetrics(tasks), [tasks]);
-
-  const visibleTasks = useMemo(
-    () => (selectedView === "all" ? tasks : tasks.filter((t) => t.streamId === selectedView)),
-    [tasks, selectedView]
+  const runningTasks = useMemo(
+    () => tasks.filter((t) => getTaskHubSection(t) === "running"),
+    [tasks]
   );
-
-  const openCountByProject = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const p of PROJECT_CATALOG) counts[p.id] = 0;
-    for (const t of tasks) {
-      if (!isMoneyTaskShipped(t)) {
-        counts[t.streamId] = (counts[t.streamId] ?? 0) + 1;
-      }
-    }
-    return counts;
-  }, [tasks]);
-
-  const queuedBlueprintIds = useMemo(() => {
-    const set = new Set<string>();
-    for (const t of tasks) {
-      if (t.blueprintId) set.add(t.blueprintId);
-    }
-    return set;
-  }, [tasks]);
-
-  const nextActionTask = useMemo(() => {
-    const active = visibleTasks.filter((t) => !isMoneyTaskShipped(t));
-    return active.find((t) => t.actionType === "earner") ?? active[0] ?? null;
-  }, [visibleTasks]);
+  const finishedTasks = useMemo(
+    () => tasks.filter((t) => getTaskHubSection(t) === "finished"),
+    [tasks]
+  );
 
   const ignitingTask = useMemo(
     () => tasks.find((t) => t.id === ignitingTaskId) ?? null,
     [tasks, ignitingTaskId]
   );
 
-  const handleAdd = async (e: React.FormEvent) => {
+  const toggleExpanded = (id: string) => {
+    setExpandedTaskIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleCreatePlannedTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !microFirstStep.trim()) return;
+    if (!title.trim()) return;
     setSaving(true);
     try {
       const now = new Date().toISOString();
-      const parsedRev = revenueInput.trim() ? Number(revenueInput) : undefined;
+      const checklist: DailySubStep[] = draftChecklistText
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((label, idx) => ({
+          id: `step_${Date.now()}_${idx}`,
+          label,
+          done: false,
+        }));
+
+      const cleanProject = projectLabel.trim();
+      const streamId =
+        cleanProject.toLowerCase() === "nest of picks" ? "nestofpicks" : "brain-os-social";
+
       await onCreateTask({
-        streamId: formStreamId,
+        streamId,
         title: title.trim(),
-        microFirstStep: microFirstStep.trim(),
-        stage: "idea",
-        actionType,
+        description: description.trim() || undefined,
+        projectLabel: cleanProject || undefined,
+        priority,
+        targetOutcome: targetOutcome.trim() || undefined,
+        checklist: checklist.length > 0 ? checklist : undefined,
+        microFirstStep:
+          microFirstStep.trim() || `Open workspace and begin step 1 for "${title.trim()}".`,
+        stage: "idea", // Planned section
+        actionType: "earner",
         ignitionMinutesCompleted: 0,
-        revenueInr:
-          typeof parsedRev === "number" && Number.isFinite(parsedRev) && parsedRev > 0
-            ? parsedRev
-            : undefined,
+        dueAt: dueDate ? new Date(`${dueDate}T18:00:00`).toISOString() : undefined,
         createdAt: now,
         updatedAt: now,
       });
+
       setTitle("");
+      setDescription("");
+      setProjectLabel("");
+      setPriority("normal");
+      setTargetOutcome("");
       setMicroFirstStep("");
-      setRevenueInput("");
+      setDueDate("");
+      setDraftChecklistText("");
+      setComposerOpen(false);
+      setActiveSection("planned");
     } finally {
       setSaving(false);
     }
   };
 
-  const handleQueueBlueprint = async (streamId: MoneyStreamId, bp: ProjectBlueprintItem) => {
-    if (queuedBlueprintIds.has(bp.id)) return;
-    const now = new Date().toISOString();
-    await onCreateTask({
-      streamId,
-      title: bp.title,
-      microFirstStep: bp.microFirstStep,
-      stage: "idea",
-      actionType: bp.actionType,
-      blueprintId: bp.id,
-      ignitionMinutesCompleted: 0,
-      createdAt: now,
-      updatedAt: now,
-    });
+  const handleMoveToSection = async (task: MoneyTask, target: TaskHubSection) => {
+    if (target === "planned") {
+      await onUpdateTask(task.id, { stage: "idea", completedAt: undefined });
+    } else if (target === "running") {
+      await onUpdateTask(task.id, { stage: "produce", completedAt: undefined });
+    } else {
+      await onUpdateTask(task.id, {
+        stage: "published",
+        completedAt: new Date().toISOString(),
+      });
+    }
   };
 
-  const advanceStage = async (task: MoneyTask) => {
-    const nextStage = getNextMoneyStage(task.stage);
-    const shipped = nextStage === "published";
+  const startEdit = (task: MoneyTask) => {
+    setEditingTaskId(task.id);
+    setEditTitle(task.title);
+    setEditDescription(task.description ?? "");
+    setEditProjectLabel(resolveProjectTag(task) ?? "");
+    setEditTargetOutcome(task.targetOutcome ?? "");
+    setEditPriority(task.priority ?? "normal");
+    setEditDueDate(task.dueAt ? task.dueAt.slice(0, 10) : "");
+  };
+
+  const saveEdit = async (task: MoneyTask) => {
+    if (!editTitle.trim()) {
+      setEditingTaskId(null);
+      return;
+    }
     await onUpdateTask(task.id, {
-      stage: nextStage,
-      completedAt: shipped ? new Date().toISOString() : undefined,
+      title: editTitle.trim(),
+      description: editDescription.trim() || undefined,
+      projectLabel: editProjectLabel.trim() || undefined,
+      targetOutcome: editTargetOutcome.trim() || undefined,
+      priority: editPriority,
+      dueAt: editDueDate ? new Date(`${editDueDate}T18:00:00`).toISOString() : undefined,
     });
+    setEditingTaskId(null);
+  };
+
+  const handleToggleChecklistStep = async (task: MoneyTask, stepId: string) => {
+    const next = (task.checklist ?? []).map((s) =>
+      s.id === stepId ? { ...s, done: !s.done } : s
+    );
+    await onUpdateTask(task.id, { checklist: next });
+  };
+
+  const handleAddChecklistStep = async (task: MoneyTask) => {
+    const label = (newStepDrafts[task.id] ?? "").trim();
+    if (!label) return;
+    const next: DailySubStep[] = [
+      ...(task.checklist ?? []),
+      { id: `step_${Date.now()}`, label, done: false },
+    ];
+    await onUpdateTask(task.id, { checklist: next });
+    setNewStepDrafts((prev) => ({ ...prev, [task.id]: "" }));
   };
 
   const handleFrictionBreaker = async (task: MoneyTask) => {
@@ -189,451 +249,598 @@ export function MoneyExecutionHub({
       ignitionMinutesCompleted: (task.ignitionMinutesCompleted ?? 0) + minutesLogged,
       ...(markShipped
         ? { stage: "published", completedAt: new Date().toISOString() }
-        : {}),
+        : { stage: "produce" }),
     });
   };
 
-  const columns = activeProject ? activeProject.stages : UNIFIED_ALL_STAGES;
+  const renderTaskCard = (task: MoneyTask, section: TaskHubSection) => {
+    const isEditing = editingTaskId === task.id;
+    const isExpanded = Boolean(expandedTaskIds[task.id] || section === "running");
+    const tag = resolveProjectTag(task);
+    const taskPriority = task.priority ?? "normal";
+    const checklist = task.checklist ?? [];
+    const doneSteps = checklist.filter((s) => s.done).length;
 
-  return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-ink-primary">Money Hub</h1>
-          <p className="text-sm text-ink-secondary">
-            All 7 workspace projects in one execution pipeline. Ship 1 Minimum Shipped Unit (MSU)
-            daily via 2-minute ignition locks.
-          </p>
-        </div>
-        <div className="inline-flex items-center gap-1.5 rounded-control border border-emerald-200 bg-accent-money-soft px-3 py-1.5 font-mono text-xs font-semibold text-accent-money">
-          <IndianRupee className="h-3.5 w-3.5" />
-          Logged Revenue: ₹{globalMetrics.totalRevenueInr.toLocaleString("en-IN")}
-        </div>
-      </div>
-
-      {/* Builder vs. Earner Meter */}
-      <div className="rounded-card border border-border bg-surface p-4 shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={cn(
-                "rounded-control px-2.5 py-1 text-xs font-semibold",
-                globalMetrics.msuDoneToday
-                  ? "bg-accent-money-soft text-accent-money"
-                  : "bg-accent-alert-soft text-accent-alert"
-              )}
-            >
-              {globalMetrics.msuDoneToday ? "Today's MSU Shipped" : "Daily MSU Not Shipped Yet"}
-            </span>
-            <span className="text-xs text-ink-secondary">{globalMetrics.diagnosisLabel}</span>
-          </div>
-          <div className="font-mono text-xs text-ink-muted">
-            Earner: <strong className="text-accent-money">{globalMetrics.earnerCompleted}</strong> •
-            Builder: <strong className="text-ink-primary">{globalMetrics.builderCompleted}</strong> (
-            {globalMetrics.earnerRatioPct}% Earner)
-          </div>
-        </div>
-        <div className="mt-3 h-2 w-full overflow-hidden rounded-control bg-surface-subtle">
-          <div
-            className="h-full rounded-control bg-accent-money transition-all"
-            style={{ width: `${globalMetrics.earnerRatioPct}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Mobile Hero: Single Focus "Next 2-Min Action" Card */}
-      {isMobile && nextActionTask ? (
-        <div className="rounded-card border border-emerald-200 bg-accent-money-soft p-4">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-accent-money">
-            Next 2-Minute Action • {getProjectName(nextActionTask.streamId)}
-          </div>
-          <div className="mt-1 text-base font-semibold text-ink-primary">
-            {nextActionTask.title}
-          </div>
-          <p className="mt-1 text-xs text-ink-secondary">
-            First step: {nextActionTask.microFirstStep}
-          </p>
-          <button
-            type="button"
-            onClick={() => setIgnitingTaskId(nextActionTask.id)}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-control bg-accent-money px-4 py-2.5 text-sm font-semibold text-white"
-          >
-            <Flame className="h-4 w-4" />
-            Ignite 2-Minute Lock
-          </button>
-        </div>
-      ) : null}
-
-      {/* Clean Project Selector Tabs (STRICTLY NO TAGLINES) */}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setSelectedView("all")}
-          className={cn(
-            "inline-flex items-center gap-1.5 rounded-control px-3.5 py-2 text-xs font-semibold transition",
-            selectedView === "all"
-              ? "bg-ink-primary text-white"
-              : "border border-border bg-surface text-ink-secondary hover:text-ink-primary"
-          )}
-        >
-          All Projects
-          <span
-            className={cn(
-              "rounded px-1.5 py-0.5 font-mono text-[10px]",
-              selectedView === "all" ? "bg-white/20 text-white" : "bg-canvas text-ink-muted"
-            )}
-          >
-            {tasks.filter((t) => !isMoneyTaskShipped(t)).length}
-          </span>
-        </button>
-
-        {PROJECT_CATALOG.map((project) => {
-          const active = selectedView === project.id;
-          const count = openCountByProject[project.id] ?? 0;
-          return (
-            <button
-              key={project.id}
-              type="button"
-              onClick={() => {
-                setSelectedView(project.id);
-                setNewTaskStream(project.id);
-              }}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-control px-3.5 py-2 text-xs font-semibold transition",
-                active
-                  ? "bg-ink-primary text-white"
-                  : "border border-border bg-surface text-ink-secondary hover:text-ink-primary"
-              )}
-            >
-              {project.name}
-              {count > 0 ? (
-                <span
-                  className={cn(
-                    "rounded px-1.5 py-0.5 font-mono text-[10px]",
-                    active ? "bg-white/20 text-white" : "bg-canvas text-ink-muted"
-                  )}
-                >
-                  {count}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Repo-Grounded Feature Blueprints for Active Project */}
-      {activeProject ? (
-        <div className="rounded-card border border-border bg-surface p-4 shadow-card">
-          <button
-            type="button"
-            onClick={() => setShowBlueprints((v) => !v)}
-            className="flex w-full items-center justify-between text-left"
-          >
-            <div className="flex items-center gap-2">
-              <ListChecks className="h-4 w-4 text-accent-money" />
-              <span className="text-sm font-semibold text-ink-primary">
-                {activeProject.name} — Needed Features &amp; Execution Blueprints
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-control bg-canvas px-2 py-0.5 font-mono text-[10px] text-ink-muted">
-                <FolderGit2 className="h-3 w-3" />
-                {activeProject.folderName}
-              </span>
+    return (
+      <div
+        key={task.id}
+        className="w-full min-w-0 rounded-card border border-border bg-canvas p-3.5 transition hover:border-border-strong"
+      >
+        {isEditing ? (
+          <div className="space-y-2.5">
+            <input
+              type="text"
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              placeholder="Task title"
+              className="w-full rounded-control border border-border-strong bg-surface px-2.5 py-1.5 text-sm font-semibold text-ink-primary"
+            />
+            <textarea
+              rows={3}
+              value={editDescription}
+              onChange={(e) => setEditDescription(e.target.value)}
+              placeholder="Detailed plan and explanation..."
+              className="w-full rounded-control border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink-primary"
+            />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input
+                type="text"
+                value={editProjectLabel}
+                onChange={(e) => setEditProjectLabel(e.target.value)}
+                placeholder="Project / Tag"
+                className="rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs text-ink-primary"
+              />
+              <select
+                value={editPriority}
+                onChange={(e) => setEditPriority(e.target.value as DailyTaskPriority)}
+                className="rounded-control border border-border bg-surface px-2 py-1.5 text-xs text-ink-primary"
+              >
+                <option value="normal">Normal</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+              <input
+                type="date"
+                value={editDueDate}
+                onChange={(e) => setEditDueDate(e.target.value)}
+                className="rounded-control border border-border bg-surface px-2 py-1.5 font-mono text-xs text-ink-primary"
+              />
             </div>
-            {showBlueprints ? (
-              <ChevronUp className="h-4 w-4 text-ink-muted" />
-            ) : (
-              <ChevronDown className="h-4 w-4 text-ink-muted" />
-            )}
-          </button>
-
-          {showBlueprints ? (
-            <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2">
-              {activeProject.blueprints.map((bp) => {
-                const alreadyQueued = queuedBlueprintIds.has(bp.id);
-                return (
-                  <div
-                    key={bp.id}
-                    className="flex flex-col justify-between gap-2 rounded-control border border-border bg-canvas p-3"
+            <input
+              type="text"
+              value={editTargetOutcome}
+              onChange={(e) => setEditTargetOutcome(e.target.value)}
+              placeholder="Target outcome / Definition of done"
+              className="w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs text-ink-primary"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void saveEdit(task)}
+                className="rounded-control bg-ink-primary px-3 py-1.5 text-xs font-semibold text-white"
+              >
+                Save Plan
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingTaskId(null)}
+                className="inline-flex items-center gap-1 rounded-control border border-border px-2.5 py-1.5 text-xs text-ink-secondary"
+              >
+                <X className="h-3.5 w-3.5" />
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Meta Row */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {tag ? (
+                  <span className="rounded bg-ink-primary px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    {tag}
+                  </span>
+                ) : null}
+                {taskPriority !== "normal" ? (
+                  <span
+                    className={cn(
+                      "rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase",
+                      PRIORITY_BADGE[taskPriority]
+                    )}
                   >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={cn(
-                            "rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase",
-                            bp.actionType === "earner"
-                              ? "bg-accent-money-soft text-accent-money"
-                              : "bg-surface-subtle text-ink-secondary"
-                          )}
-                        >
-                          {bp.actionType}
-                        </span>
-                      </div>
-                      <div className="mt-1 text-xs font-semibold text-ink-primary">{bp.title}</div>
-                      <p className="mt-1 text-[11px] text-ink-secondary">{bp.whyNeeded}</p>
-                      <p className="mt-1 text-[11px] text-ink-muted">
-                        <strong>2m start:</strong> {bp.microFirstStep}
-                      </p>
+                    {taskPriority}
+                  </span>
+                ) : null}
+                {task.dueAt ? (
+                  <span className="inline-flex items-center gap-1 rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary">
+                    <Calendar className="h-3 w-3" />
+                    {new Date(task.dueAt).toLocaleDateString([], { month: "short", day: "numeric" })}
+                  </span>
+                ) : null}
+                {checklist.length > 0 ? (
+                  <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary">
+                    {doneSteps}/{checklist.length} steps
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                {section !== "finished" ? (
+                  <button
+                    type="button"
+                    onClick={() => startEdit(task)}
+                    title="Edit plan & meta"
+                    className="rounded p-1 text-ink-muted hover:bg-surface hover:text-ink-primary"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => toggleExpanded(task.id)}
+                  title={isExpanded ? "Collapse details" : "Show full plan & meta"}
+                  className="rounded p-1 text-ink-muted hover:bg-surface hover:text-ink-primary"
+                >
+                  {isExpanded ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onDeleteTask(task.id)}
+                  title="Delete task"
+                  className="rounded p-1 text-ink-muted hover:bg-surface hover:text-accent-danger"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Title */}
+            <h3 className="mt-1.5 text-sm font-semibold text-ink-primary">{task.title}</h3>
+
+            {/* Detailed Plan & Meta Details */}
+            {task.description ? (
+              <p
+                className={cn(
+                  "mt-1 whitespace-pre-line text-xs leading-relaxed text-ink-secondary",
+                  !isExpanded && "line-clamp-3"
+                )}
+              >
+                {task.description}
+              </p>
+            ) : null}
+
+            {isExpanded ? (
+              <div className="mt-2.5 space-y-2 border-t border-border/80 pt-2.5">
+                {task.targetOutcome ? (
+                  <div className="flex items-start gap-1.5 text-xs text-ink-secondary">
+                    <Target className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-money" />
+                    <span>
+                      <strong className="text-ink-primary">Target Outcome:</strong>{" "}
+                      {task.targetOutcome}
+                    </span>
+                  </div>
+                ) : null}
+
+                {task.microFirstStep ? (
+                  <div className="text-xs text-ink-muted">
+                    <strong className="text-ink-secondary">2-Min Start:</strong>{" "}
+                    {task.microFirstStep}
+                  </div>
+                ) : null}
+
+                {task.subSteps && task.subSteps.length > 0 ? (
+                  <ul className="space-y-0.5 rounded-control bg-surface p-2 text-[11px] text-ink-secondary">
+                    {task.subSteps.map((s, i) => (
+                      <li key={i}>• {s}</li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                {/* Interactive Checklist */}
+                <div className="space-y-1.5">
+                  {checklist.map((step) => (
+                    <button
+                      key={step.id}
+                      type="button"
+                      onClick={() => void handleToggleChecklistStep(task, step.id)}
+                      className="flex w-full items-center gap-2 text-left text-xs text-ink-secondary hover:text-ink-primary"
+                    >
+                      <CheckCircle2
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0",
+                          step.done ? "text-accent-money" : "text-ink-muted"
+                        )}
+                      />
+                      <span className={step.done ? "line-through opacity-70" : ""}>
+                        {step.label}
+                      </span>
+                    </button>
+                  ))}
+
+                  {section !== "finished" ? (
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <ListChecks className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                      <input
+                        type="text"
+                        value={newStepDrafts[task.id] ?? ""}
+                        onChange={(e) =>
+                          setNewStepDrafts((prev) => ({ ...prev, [task.id]: e.target.value }))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleAddChecklistStep(task);
+                          }
+                        }}
+                        placeholder="Add step and press Enter..."
+                        className="min-w-0 flex-1 bg-transparent text-[11px] text-ink-secondary outline-none placeholder:text-ink-muted"
+                      />
                     </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            {/* Section-Specific Action Controls */}
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5">
+              {section === "planned" ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleMoveToSection(task, "running")}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-control bg-ink-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Start Running
+                  </button>
+                  <button
+                    type="button"
+                    disabled={breakingId === task.id}
+                    onClick={() => void handleFrictionBreaker(task)}
+                    title="AI Break into 3 tiny steps"
+                    className="inline-flex items-center gap-1 rounded-control border border-indigo-200 bg-accent-learn-soft px-2.5 py-1.5 text-xs font-medium text-accent-learn hover:bg-indigo-100 disabled:opacity-60"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              ) : section === "running" ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setIgnitingTaskId(task.id)}
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-control bg-accent-money px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                  >
+                    <Flame className="h-3.5 w-3.5" />
+                    Ignite 2m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleMoveToSection(task, "finished")}
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-control bg-ink-primary px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Finish
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleMoveToSection(task, "planned")}
+                    title="Move back to Planned"
+                    className="rounded-control border border-border bg-surface p-1.5 text-ink-secondary hover:text-ink-primary"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              ) : (
+                <div className="flex w-full items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1 font-semibold text-accent-money">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Finished
+                    {task.completedAt
+                      ? ` • ${new Date(task.completedAt).toLocaleDateString([], { month: "short", day: "numeric" })}`
+                      : ""}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      placeholder="₹ opt"
+                      defaultValue={task.revenueInr ?? ""}
+                      onBlur={(e) => {
+                        const v = e.target.value.trim() ? Number(e.target.value) : 0;
+                        if (Number.isFinite(v) && v >= 0 && v !== (task.revenueInr ?? 0)) {
+                          void onUpdateTask(task.id, { revenueInr: v > 0 ? v : undefined });
+                        }
+                      }}
+                      aria-label="Optional INR earned"
+                      className="w-16 rounded border border-border bg-surface px-1.5 py-0.5 text-right font-mono text-[11px] text-ink-primary"
+                    />
                     <button
                       type="button"
-                      disabled={alreadyQueued}
-                      onClick={() => void handleQueueBlueprint(activeProject.id, bp)}
-                      className={cn(
-                        "inline-flex items-center justify-center gap-1 rounded-control px-2.5 py-1.5 text-xs font-semibold transition",
-                        alreadyQueued
-                          ? "border border-emerald-200 bg-accent-money-soft text-accent-money"
-                          : "bg-ink-primary text-white hover:bg-neutral-800"
-                      )}
+                      onClick={() => void handleMoveToSection(task, "running")}
+                      title="Reopen into Running"
+                      className="rounded-control border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-secondary hover:text-ink-primary"
                     >
-                      {alreadyQueued ? (
-                        <>
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          In Pipeline
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="h-3.5 w-3.5" />
-                          Queue Into Pipeline
-                        </>
-                      )}
+                      Reopen
                     </button>
                   </div>
-                );
-              })}
+                </div>
+              )}
             </div>
-          ) : null}
+          </>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Clean Task Hub Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-ink-primary">Task Hub</h1>
+          <p className="text-xs text-ink-secondary sm:text-sm">
+            Professional work only — plan in detail, track running tasks, and archive finished
+            deliverables.
+          </p>
         </div>
-      ) : null}
 
-      {/* Add Execution Task Form */}
-      <form
-        onSubmit={handleAdd}
-        className="rounded-card border border-border bg-surface p-4 shadow-card"
-      >
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          {selectedView === "all" ? (
-            <div className="md:col-span-2">
-              <label className="block text-xs font-medium text-ink-secondary">
-                Project
-                <select
-                  value={newTaskStream}
-                  onChange={(e) => setNewTaskStream(e.target.value as MoneyStreamId)}
-                  className="mt-1 w-full rounded-control border border-border-strong bg-canvas px-2.5 py-2 text-sm text-ink-primary outline-none focus:border-ink-primary focus:bg-surface"
-                >
-                  {PROJECT_CATALOG.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          ) : null}
+        <button
+          type="button"
+          onClick={() => setComposerOpen((v) => !v)}
+          className="inline-flex items-center gap-1.5 rounded-control bg-ink-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-neutral-800"
+        >
+          {composerOpen ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+          {composerOpen ? "Close Planner" : "Plan New Task"}
+        </button>
+      </div>
 
-          <div className={selectedView === "all" ? "md:col-span-3" : "md:col-span-4"}>
+      {/* Detailed Planned Task Composer */}
+      {composerOpen ? (
+        <form
+          onSubmit={handleCreatePlannedTask}
+          className="space-y-3 rounded-card border border-border-strong bg-surface p-4 shadow-card"
+        >
+          <div className="text-sm font-semibold text-ink-primary">
+            Plan New Professional Task
+          </div>
+
+          <div className="space-y-3">
             <label className="block text-xs font-medium text-ink-secondary">
-              {formProject.name} Task
+              Task Title *
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder={formProject.placeholderTask}
+                placeholder="e.g., Ship Brain OS 12-Product Left Sidebar & Checkout Lock"
                 className="mt-1 w-full rounded-control border border-border-strong bg-canvas px-3 py-2 text-sm text-ink-primary outline-none focus:border-ink-primary focus:bg-surface"
               />
             </label>
-          </div>
 
-          <div className={selectedView === "all" ? "md:col-span-3" : "md:col-span-4"}>
             <label className="block text-xs font-medium text-ink-secondary">
-              Mandatory &le; 2-Min Physical First Step
-              <input
-                type="text"
-                required
-                value={microFirstStep}
-                onChange={(e) => setMicroFirstStep(e.target.value)}
-                placeholder={formProject.placeholderMicroStep}
-                className="mt-1 w-full rounded-control border border-border-strong bg-canvas px-3 py-2 text-sm text-ink-primary outline-none focus:border-ink-primary focus:bg-surface"
+              Detailed Plan &amp; Explanation (What this task is about, scope, notes)
+              <textarea
+                rows={4}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Explain the full plan, architecture, constraints, and what needs to happen..."
+                className="mt-1 w-full rounded-control border border-border-strong bg-canvas px-3 py-2 text-xs leading-relaxed text-ink-primary outline-none focus:border-ink-primary focus:bg-surface"
               />
             </label>
-          </div>
 
-          <div className="md:col-span-2">
-            <label className="block text-xs font-medium text-ink-secondary">
-              Type &amp; ₹ (Opt)
-              <div className="mt-1 flex gap-1.5">
-                <select
-                  value={actionType}
-                  onChange={(e) => setActionType(e.target.value as MoneyActionType)}
-                  className="w-full rounded-control border border-border-strong bg-canvas px-2 py-2 text-xs text-ink-primary outline-none focus:border-ink-primary focus:bg-surface"
-                >
-                  <option value="earner">Earner</option>
-                  <option value="builder">Builder</option>
-                </select>
-                <input
-                  type="number"
-                  min={0}
-                  value={revenueInput}
-                  onChange={(e) => setRevenueInput(e.target.value)}
-                  placeholder="₹"
-                  title="Optional expected or earned INR"
-                  className="w-16 rounded-control border border-border-strong bg-canvas px-2 py-2 font-mono text-xs text-ink-primary outline-none focus:border-ink-primary focus:bg-surface"
-                />
+            {/* Meta Section */}
+            <div className="rounded-control border border-border bg-canvas p-3">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                Task Meta
               </div>
-            </label>
-          </div>
-
-          <div className="flex items-end md:col-span-2">
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex w-full items-center justify-center gap-1 rounded-control bg-accent-money px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-            >
-              <Plus className="h-4 w-4" />
-              Add Task
-            </button>
-          </div>
-        </div>
-      </form>
-
-      {/* 4-Stage Pipeline Board */}
-      <div className={cn("grid gap-4", isMobile ? "grid-cols-1" : "grid-cols-4")}>
-        {columns.map((col) => {
-          const colTasks = visibleTasks.filter((t) => normalizeMoneyStage(t.stage) === col.id);
-          return (
-            <div
-              key={col.id}
-              className="rounded-card border border-border bg-surface p-3.5 shadow-card"
-            >
-              <div className="flex items-center justify-between border-b border-border pb-2">
-                <span className="text-xs font-semibold text-ink-primary">{col.label}</span>
-                <span className="rounded-control bg-canvas px-2 py-0.5 font-mono text-[11px] text-ink-muted">
-                  {colTasks.length}
-                </span>
-              </div>
-
-              <div className="mt-3 space-y-2.5">
-                {colTasks.length === 0 ? (
-                  <p className="rounded-control border border-dashed border-border bg-canvas p-3 text-center text-[11px] text-ink-muted">
-                    Empty stage
-                  </p>
-                ) : (
-                  colTasks.map((task) => {
-                    const shipped = isMoneyTaskShipped(task);
-                    return (
-                      <div
-                        key={task.id}
-                        className="rounded-control border border-border bg-canvas p-3"
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label className="block text-[11px] font-medium text-ink-secondary">
+                    Project / Tag (Optional)
+                    <input
+                      type="text"
+                      value={projectLabel}
+                      onChange={(e) => setProjectLabel(e.target.value)}
+                      placeholder="Brain OS, Nest of Picks, Custom..."
+                      className="mt-1 w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs text-ink-primary"
+                    />
+                  </label>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {QUICK_PROJECT_CHIPS.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => setProjectLabel(chip)}
+                        className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary hover:border-ink-primary hover:text-ink-primary"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1">
-                            {selectedView === "all" ? (
-                              <span className="rounded bg-ink-primary px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                                {getProjectName(task.streamId)}
-                              </span>
-                            ) : null}
-                            <span
-                              className={cn(
-                                "rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase",
-                                task.actionType === "earner"
-                                  ? "bg-accent-money-soft text-accent-money"
-                                  : "bg-surface-subtle text-ink-secondary"
-                              )}
-                            >
-                              {task.actionType}
-                            </span>
-                            {typeof task.revenueInr === "number" && task.revenueInr > 0 ? (
-                              <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent-money">
-                                ₹{task.revenueInr.toLocaleString("en-IN")}
-                              </span>
-                            ) : null}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteTask(task.id)}
-                            aria-label="Remove task"
-                            className="text-ink-muted hover:text-accent-danger"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-                        <div className="mt-1.5 text-sm font-semibold text-ink-primary">
-                          {task.title}
-                        </div>
-                        <p className="mt-1 text-xs text-ink-secondary">
-                          2m start: {task.microFirstStep}
-                        </p>
+                <label className="block text-[11px] font-medium text-ink-secondary">
+                  Priority
+                  <select
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value as DailyTaskPriority)}
+                    className="mt-1 w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs text-ink-primary"
+                  >
+                    <option value="normal">Normal</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                  </select>
+                </label>
 
-                        {task.subSteps && task.subSteps.length > 0 ? (
-                          <ul className="mt-2 space-y-0.5 border-t border-border pt-1.5 text-[11px] text-ink-secondary">
-                            {task.subSteps.map((s, i) => (
-                              <li key={i}>• {s}</li>
-                            ))}
-                          </ul>
-                        ) : null}
+                <label className="block text-[11px] font-medium text-ink-secondary">
+                  Target Date (Optional)
+                  <input
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                    className="mt-1 w-full rounded-control border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink-primary"
+                  />
+                </label>
 
-                        {!shipped ? (
-                          <div className="mt-3 flex flex-wrap gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setIgnitingTaskId(task.id)}
-                              className="inline-flex flex-1 items-center justify-center gap-1 rounded-control bg-accent-money px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                            >
-                              <Flame className="h-3.5 w-3.5" />
-                              Ignite
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => advanceStage(task)}
-                              className="inline-flex items-center gap-1 rounded-control border border-border-strong bg-surface px-2 py-1.5 text-xs font-medium text-ink-primary hover:bg-surface-subtle"
-                              title="Move to next stage"
-                            >
-                              <ArrowRight className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={breakingId === task.id}
-                              onClick={() => handleFrictionBreaker(task)}
-                              title="AI Friction-Breaker: shrink into 3 tiny steps"
-                              className="inline-flex items-center gap-1 rounded-control border border-indigo-200 bg-accent-learn-soft px-2 py-1.5 text-xs font-medium text-accent-learn hover:bg-indigo-100 disabled:opacity-60"
-                            >
-                              <Sparkles className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="mt-2 flex items-center justify-between gap-2 text-xs font-semibold text-accent-money">
-                            <span className="inline-flex items-center gap-1">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Shipped ({task.ignitionMinutesCompleted}m)
-                            </span>
-                            {task.actionType === "earner" ? (
-                              <input
-                                type="number"
-                                min={0}
-                                placeholder="+₹"
-                                defaultValue={task.revenueInr ?? ""}
-                                onBlur={(e) => {
-                                  const v = e.target.value.trim() ? Number(e.target.value) : 0;
-                                  if (Number.isFinite(v) && v >= 0 && v !== (task.revenueInr ?? 0)) {
-                                    void onUpdateTask(task.id, { revenueInr: v > 0 ? v : undefined });
-                                  }
-                                }}
-                                aria-label="Log INR revenue"
-                                className="w-20 rounded border border-emerald-200 bg-surface px-1.5 py-0.5 text-right font-mono text-[11px] text-ink-primary"
-                              />
-                            ) : null}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
+                <label className="block text-[11px] font-medium text-ink-secondary">
+                  Target Outcome / Deliverable
+                  <input
+                    type="text"
+                    value={targetOutcome}
+                    onChange={(e) => setTargetOutcome(e.target.value)}
+                    placeholder="e.g., Live on Vercel + tested"
+                    className="mt-1 w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs text-ink-primary"
+                  />
+                </label>
+              </div>
+
+              <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <label className="block text-[11px] font-medium text-ink-secondary">
+                  2-Minute Physical First Step (Optional)
+                  <input
+                    type="text"
+                    value={microFirstStep}
+                    onChange={(e) => setMicroFirstStep(e.target.value)}
+                    placeholder="Smallest action to break inertia..."
+                    className="mt-1 w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs text-ink-primary"
+                  />
+                </label>
+
+                <label className="block text-[11px] font-medium text-ink-secondary">
+                  Sub-Steps Checklist (one per line)
+                  <textarea
+                    rows={2}
+                    value={draftChecklistText}
+                    onChange={(e) => setDraftChecklistText(e.target.value)}
+                    placeholder={"Step 1...\nStep 2..."}
+                    className="mt-1 w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs text-ink-primary"
+                  />
+                </label>
               </div>
             </div>
-          );
-        })}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setComposerOpen(false)}
+                className="rounded-control border border-border px-3.5 py-2 text-xs font-semibold text-ink-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-control bg-ink-primary px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-60"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Save to Planned Tasks
+              </button>
+            </div>
+          </div>
+        </form>
+      ) : null}
+
+      {/* Mobile Section Tabs (3 Strictly Clean Sections: Planned / Running / Finished) */}
+      {isMobile ? (
+        <div className="grid grid-cols-3 gap-1.5">
+          {(
+            [
+              { id: "planned", label: "Planned", count: metrics.plannedCount },
+              { id: "running", label: "Running", count: metrics.runningCount },
+              { id: "finished", label: "Finished", count: metrics.finishedCount },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveSection(tab.id)}
+              className={cn(
+                "flex items-center justify-center gap-1.5 rounded-control border py-2 text-xs font-semibold transition",
+                activeSection === tab.id
+                  ? "border-ink-primary bg-ink-primary text-white"
+                  : "border-border bg-surface text-ink-secondary"
+              )}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={cn(
+                  "rounded px-1.5 py-0.5 font-mono text-[10px]",
+                  activeSection === tab.id ? "bg-white/20 text-white" : "bg-canvas text-ink-muted"
+                )}
+              >
+                {tab.count}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {/* Strictly 3 Sections: Planned Tasks | Running / Ongoing | Finished Tasks */}
+      <div className={cn("grid gap-4", isMobile ? "grid-cols-1" : "grid-cols-3")}>
+        {(!isMobile || activeSection === "planned") && (
+          <section className="rounded-card border border-border bg-surface p-4 shadow-card">
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h2 className="text-sm font-semibold text-ink-primary">Planned Tasks</h2>
+              <span className="rounded-control bg-canvas px-2 py-0.5 font-mono text-xs text-ink-secondary">
+                {plannedTasks.length}
+              </span>
+            </div>
+            <div className="mt-3 space-y-3">
+              {plannedTasks.length === 0 ? (
+                <p className="rounded-control border border-dashed border-border bg-canvas p-4 text-center text-xs text-ink-muted">
+                  No planned tasks yet. Click &ldquo;Plan New Task&rdquo; to write a detailed plan
+                  and metadata.
+                </p>
+              ) : (
+                plannedTasks.map((t) => renderTaskCard(t, "planned"))
+              )}
+            </div>
+          </section>
+        )}
+
+        {(!isMobile || activeSection === "running") && (
+          <section className="rounded-card border border-border bg-surface p-4 shadow-card">
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h2 className="text-sm font-semibold text-ink-primary">Running / Ongoing</h2>
+              <span className="rounded-control bg-accent-money-soft px-2 py-0.5 font-mono text-xs font-semibold text-accent-money">
+                {runningTasks.length}
+              </span>
+            </div>
+            <div className="mt-3 space-y-3">
+              {runningTasks.length === 0 ? (
+                <p className="rounded-control border border-dashed border-border bg-canvas p-4 text-center text-xs text-ink-muted">
+                  Nothing running right now. Move a Planned Task here when you start executing.
+                </p>
+              ) : (
+                runningTasks.map((t) => renderTaskCard(t, "running"))
+              )}
+            </div>
+          </section>
+        )}
+
+        {(!isMobile || activeSection === "finished") && (
+          <section className="rounded-card border border-border bg-surface p-4 shadow-card">
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h2 className="text-sm font-semibold text-ink-primary">Finished Tasks</h2>
+              <span className="rounded-control bg-canvas px-2 py-0.5 font-mono text-xs text-ink-secondary">
+                {finishedTasks.length}
+              </span>
+            </div>
+            <div className="mt-3 space-y-3">
+              {finishedTasks.length === 0 ? (
+                <p className="rounded-control border border-dashed border-border bg-canvas p-4 text-center text-xs text-ink-muted">
+                  Completed professional tasks will archive here with their full plan and outcome.
+                </p>
+              ) : (
+                finishedTasks.map((t) => renderTaskCard(t, "finished"))
+              )}
+            </div>
+          </section>
+        )}
       </div>
 
       <TwoMinuteIgnition

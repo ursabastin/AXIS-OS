@@ -321,7 +321,7 @@ export function PhysicalTracker({
       </div>
 
       {/* Body Recomposition & Weight Goal Strip (48 kg / 172 cm -> Clean Target) */}
-      <div className="rounded-card border border-border bg-surface p-4 shadow-card">
+      <div className="w-full min-w-0 overflow-hidden rounded-card border border-border bg-surface p-3.5 shadow-card sm:p-4">
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="space-y-3 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -420,9 +420,9 @@ export function PhysicalTracker({
           </div>
 
           {/* Quick Daily Weigh-In + Lean Macros Summary */}
-          <div className="flex flex-col justify-between gap-3 border-t border-border pt-3 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
-            <form onSubmit={handleLogWeight} className="flex items-end gap-2">
-              <label className="flex-1 text-xs font-medium text-ink-secondary">
+          <div className="flex min-w-0 flex-col justify-between gap-3 border-t border-border pt-3 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+            <form onSubmit={handleLogWeight} className="flex flex-wrap items-end gap-2">
+              <label className="min-w-0 flex-1 text-xs font-medium text-ink-secondary">
                 Log Today&apos;s Morning Weight (kg)
                 <input
                   type="number"
@@ -436,7 +436,7 @@ export function PhysicalTracker({
               </label>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-control bg-accent-physical px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-700"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-control bg-accent-physical px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-700"
               >
                 <TrendingUp className="h-3.5 w-3.5" />
                 Save Weight
@@ -740,7 +740,7 @@ export function PhysicalTracker({
                   value={newExName}
                   onChange={(e) => setNewExName(e.target.value)}
                   placeholder="Add extra exercise (e.g., Forearm wrist curls, Hanging L-sit)..."
-                  className="min-w-[180px] flex-1 rounded-control border border-border-strong bg-canvas px-3 py-1.5 text-xs text-ink-primary outline-none focus:border-ink-primary focus:bg-surface"
+                  className="min-w-0 flex-1 basis-full rounded-control border border-border-strong bg-canvas px-3 py-1.5 text-xs text-ink-primary outline-none focus:border-ink-primary focus:bg-surface sm:basis-auto"
                 />
                 <input
                   type="number"
@@ -827,29 +827,6 @@ export function PhysicalTracker({
 
           <div className="border-t border-border pt-4">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-              Daily Physical Energy
-            </h3>
-            <div className="mt-2 grid grid-cols-5 gap-2">
-              {[1, 2, 3, 4, 5].map((score) => (
-                <button
-                  key={score}
-                  type="button"
-                  onClick={() => void persistDay({ energyScore: score })}
-                  className={cn(
-                    "rounded-control border py-1.5 font-mono text-sm font-semibold transition",
-                    todayLog.energyScore === score
-                      ? "border-accent-physical bg-accent-physical text-white"
-                      : "border-border bg-canvas text-ink-primary hover:border-border-strong"
-                  )}
-                >
-                  {score}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="border-t border-border pt-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
               Cloud Weight &amp; Session History
             </h3>
             <div className="mt-2.5 space-y-1.5">
@@ -872,12 +849,12 @@ export function PhysicalTracker({
                   return (
                     <div
                       key={day.dateKey}
-                      className="flex items-center justify-between rounded-control border border-border bg-canvas px-3 py-1.5 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-control border border-border bg-canvas px-3 py-1.5 text-xs"
                     >
                       <span className="font-mono text-ink-secondary">{day.dateKey}</span>
-                      <span className="font-medium text-accent-physical">{summary}</span>
-                      <span className="font-mono text-ink-primary">
-                        {typeof day.weightKg === "number" ? `${day.weightKg} kg` : `E ${day.energyScore}/5`}
+                      <span className="truncate font-medium text-accent-physical">{summary}</span>
+                      <span className="shrink-0 font-mono text-ink-primary">
+                        {typeof day.weightKg === "number" ? `${day.weightKg} kg` : "—"}
                       </span>
                     </div>
                   );

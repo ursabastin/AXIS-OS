@@ -2,11 +2,9 @@ import type { LearningModule, LearningModuleProgress } from "@/types/domain";
 
 /**
  * Computes which modules are unlocked across all 3 stages:
- * - In Stage 1, BOTH the Technical Track (S1-01...) and Narrative & Psychology Track (S1-N1...)
- *   unlock in parallel from Day 1 so you can design your game's story while mastering UE 5.8.
- * - Within each track inside Stage 1, modules unlock sequentially once the prior module is VERIFIED.
- * - Stage 2 unlocks once all Stage 1 Technical modules are verified.
- * - Stage 3 unlocks once all Stage 2 modules are verified.
+ * - Strictly sequential progression starting ONLY with S1-01 unlocked on Day 1.
+ * - Story & Narrative modules (S1-N1..S1-N3) remain LOCKED until unlocked sequentially
+ *   in the ordered curriculum chain (S1-01 -> ... -> S1-14 -> S1-N1 -> S1-N2 -> S1-N3 -> S2 -> S3).
  */
 export function computeUnlockedModuleIds(
   modules: LearningModule[],
@@ -14,31 +12,13 @@ export function computeUnlockedModuleIds(
 ): Set<string> {
   const unlocked = new Set<string>();
 
-  const s1Tech = modules.filter((m) => m.stageId === "S1" && m.track === "technical");
-  const s1Narr = modules.filter((m) => m.stageId === "S1" && m.track === "narrative");
-  const s2Mods = modules.filter((m) => m.stageId === "S2");
-  const s3Mods = modules.filter((m) => m.stageId === "S3");
-
-  const unlockChain = (chain: LearningModule[], firstUnlocked: boolean) => {
-    for (let i = 0; i < chain.length; i++) {
-      if (i === 0) {
-        if (firstUnlocked) unlocked.add(chain[i].id);
-      } else if (progressMap[chain[i - 1].id]?.status === "verified") {
-        unlocked.add(chain[i].id);
-      }
+  for (let i = 0; i < modules.length; i++) {
+    if (i === 0) {
+      unlocked.add(modules[i].id);
+    } else if (progressMap[modules[i - 1].id]?.status === "verified") {
+      unlocked.add(modules[i].id);
     }
-  };
-
-  unlockChain(s1Tech, true);
-  unlockChain(s1Narr, true);
-
-  const s1TechComplete =
-    s1Tech.length > 0 && s1Tech.every((m) => progressMap[m.id]?.status === "verified");
-  unlockChain(s2Mods, s1TechComplete);
-
-  const s2Complete =
-    s2Mods.length > 0 && s2Mods.every((m) => progressMap[m.id]?.status === "verified");
-  unlockChain(s3Mods, s2Complete);
+  }
 
   return unlocked;
 }
@@ -75,7 +55,6 @@ export function evaluateModuleReadiness(
   for (let i = 0; i < mod.lessons.length; i++) {
     const lesson = mod.lessons[i];
     const rec = progress?.lessons?.[lesson.id];
-    // Backward compatibility: if only legacy top-level watchPct exists, apply to lesson 0
     const pct =
       rec?.watchPct ?? (i === 0 && !progress?.lessons ? (progress?.watchPct ?? 0) : 0);
     const done = rec?.completed ?? pct >= 95;

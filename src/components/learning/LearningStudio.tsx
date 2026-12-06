@@ -72,11 +72,6 @@ export function LearningStudio({
     [progressMap]
   );
 
-  const activeStage = useMemo(
-    () => UE58_LEARNING_STAGES.find((s) => s.id === activeStageId) ?? UE58_LEARNING_STAGES[0],
-    [activeStageId]
-  );
-
   const stageModules = useMemo(() => {
     const inStage = UE58_LEARNING_MODULES.filter((m) => m.stageId === activeStageId);
     if (activeStageId === "S1" && stageTrackFilter !== "all") {
@@ -215,106 +210,100 @@ export function LearningStudio({
   const totalVerified = UE58_LEARNING_MODULES.filter(
     (m) => progressMap[m.id]?.status === "verified"
   ).length;
-  const totalVideoCount = UE58_LEARNING_MODULES.reduce((sum, m) => sum + m.lessons.length, 0);
+
+  const SHORT_STAGE_LABEL: Record<LearningStageId, string> = {
+    S1: "Game Creator",
+    S2: "Engine Source",
+    S3: "Studio Scale",
+  };
 
   return (
-    <div className="space-y-5">
-      {/* Academy Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-ink-primary">
-            UE 5.8.4 Mastery Academy — Silicon, Engine, Story &amp; AI Direction
+    <div className="space-y-4">
+      {/* Compact Academy Header + Sleek 3-Stage Selector Bar (Meta stored as hidden title tooltip only) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-base font-bold tracking-tight text-ink-primary sm:text-lg">
+            UE 5.8.4 Mastery
           </h1>
-          <p className="text-sm text-ink-secondary">
-            {UE58_LEARNING_MODULES.length} deep multi-lesson modules ({totalVideoCount} curated
-            full-length Craft, Hardware, Story &amp; AI videos + book-grade written handbooks).
-          </p>
+          <span className="rounded-control border border-indigo-200 bg-accent-learn-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-accent-learn">
+            {totalVerified} / {UE58_LEARNING_MODULES.length} Verified
+          </span>
         </div>
-        <div className="rounded-control border border-indigo-200 bg-accent-learn-soft px-3 py-1.5 font-mono text-xs font-semibold text-accent-learn">
-          Mastery: {totalVerified} / {UE58_LEARNING_MODULES.length} Modules Verified
-        </div>
-      </div>
 
-      {/* 3-Stage Mastery Selector */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {UE58_LEARNING_STAGES.map((stage) => {
-          const mods = UE58_LEARNING_MODULES.filter((m) => m.stageId === stage.id);
-          const doneCount = mods.filter((m) => progressMap[m.id]?.status === "verified").length;
-          const isSelected = activeStageId === stage.id;
-          const hasAnyUnlocked = mods.some((m) => unlockedIds.has(m.id));
-          return (
-            <button
-              key={stage.id}
-              type="button"
-              onClick={() => {
-                setActiveStageId(stage.id);
-                setStageTrackFilter("all");
-                const firstUnlocked = mods.find((m) => unlockedIds.has(m.id));
-                if (firstUnlocked) setSelectedModuleId(firstUnlocked.id);
-              }}
-              className={cn(
-                "rounded-card border p-3.5 text-left transition shadow-card",
-                isSelected
-                  ? "border-ink-primary bg-surface ring-1 ring-ink-primary"
-                  : "border-border bg-surface/80 hover:border-border-strong"
-              )}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={cn(
-                    "rounded-control px-2 py-0.5 font-mono text-[11px] font-semibold",
-                    isSelected
-                      ? "bg-ink-primary text-white"
-                      : hasAnyUnlocked
-                        ? "bg-accent-learn-soft text-accent-learn"
-                        : "bg-surface-subtle text-ink-muted"
-                  )}
-                >
-                  {stage.badge}
-                </span>
-                <span className="font-mono text-xs font-semibold text-ink-secondary">
-                  {doneCount} / {mods.length}
-                </span>
-              </div>
-              <div className="mt-2 text-sm font-bold text-ink-primary">{stage.title}</div>
-              <p className="mt-1 line-clamp-2 text-xs text-ink-secondary">{stage.outcome}</p>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Stage 1 Parallel Track Switcher (Technical + Narrative Psychology) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface px-4 py-2.5">
-        <div className="text-xs text-ink-secondary">
-          <strong className="font-semibold text-ink-primary">{activeStage.badge}:</strong>{" "}
-          {activeStage.subtitle}
-        </div>
-        {activeStageId === "S1" ? (
-          <div className="flex shrink-0 gap-1.5">
-            {(
-              [
-                { id: "all", label: "All (17)" },
-                { id: "technical", label: "UE 5.8 Tech (14)" },
-                { id: "narrative", label: "Story & Psychology (3)" },
-              ] as const
-            ).map((t) => (
+        <div className="grid w-full grid-cols-3 gap-2 sm:w-auto sm:flex">
+          {UE58_LEARNING_STAGES.map((stage) => {
+            const mods = UE58_LEARNING_MODULES.filter((m) => m.stageId === stage.id);
+            const doneCount = mods.filter((m) => progressMap[m.id]?.status === "verified").length;
+            const isSelected = activeStageId === stage.id;
+            return (
               <button
-                key={t.id}
+                key={stage.id}
                 type="button"
-                onClick={() => setStageTrackFilter(t.id)}
+                title={`${stage.title} — ${stage.subtitle} Outcome: ${stage.outcome}`}
+                onClick={() => {
+                  setActiveStageId(stage.id);
+                  setStageTrackFilter("all");
+                  const firstUnlocked = mods.find((m) => unlockedIds.has(m.id));
+                  if (firstUnlocked) setSelectedModuleId(firstUnlocked.id);
+                }}
                 className={cn(
-                  "rounded-control px-2.5 py-1 text-xs font-semibold transition",
-                  stageTrackFilter === t.id
-                    ? "bg-ink-primary text-white"
-                    : "border border-border bg-canvas text-ink-secondary hover:text-ink-primary"
+                  "flex flex-col items-start rounded-control border px-2.5 py-1.5 text-left transition sm:min-w-[132px]",
+                  isSelected
+                    ? "border-ink-primary bg-ink-primary text-white"
+                    : "border-border bg-surface text-ink-primary hover:border-border-strong"
                 )}
               >
-                {t.label}
+                <div className="flex w-full items-center justify-between gap-1.5">
+                  <span className="font-mono text-[11px] font-bold">{stage.badge}</span>
+                  <span
+                    className={cn(
+                      "font-mono text-[10px]",
+                      isSelected ? "text-white/75" : "text-ink-muted"
+                    )}
+                  >
+                    {doneCount}/{mods.length}
+                  </span>
+                </div>
+                <span
+                  className={cn(
+                    "truncate text-[11px] font-medium",
+                    isSelected ? "text-white/90" : "text-ink-secondary"
+                  )}
+                >
+                  {SHORT_STAGE_LABEL[stage.id]}
+                </span>
               </button>
-            ))}
-          </div>
-        ) : null}
+            );
+          })}
+        </div>
       </div>
+
+      {/* Optional Compact Track Filter inside Stage 1 */}
+      {activeStageId === "S1" ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: "all", label: "All (17)" },
+              { id: "technical", label: "UE 5.8 Tech (14)" },
+              { id: "narrative", label: "Story & Psychology (3)" },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setStageTrackFilter(t.id)}
+              className={cn(
+                "rounded-control px-2.5 py-1 text-xs font-semibold transition",
+                stageTrackFilter === t.id
+                  ? "bg-ink-primary text-white"
+                  : "border border-border bg-surface text-ink-secondary hover:text-ink-primary"
+              )}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {/* Main Split: 8-Col (or 12-Col when Video Expanded) Multi-Lesson Stepper + Video/Reader / 4-Col Dual Verifier */}
       <div className={isMobile ? "space-y-5" : "grid grid-cols-12 gap-5"}>
@@ -414,6 +403,7 @@ export function LearningStudio({
                 startSec={activeLesson.startSec}
                 endSec={activeLesson.endSec}
                 initialMaxWatchedSec={activeLessonProgress?.maxWatchedSec ?? activeLesson.startSec}
+                isMobile={isMobile}
                 windowMode={videoWindowMode}
                 onWindowModeChange={setVideoWindowMode}
                 onProgressSync={handleLessonProgressSync}
@@ -488,10 +478,10 @@ export function LearningStudio({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-muted">
                 <Film className="h-3.5 w-3.5" />
-                {activeStage.badge} Modules ({stageModules.length})
+                Stage {activeStageId.slice(1)} Modules ({stageModules.length})
               </h3>
               <span className="font-mono text-[11px] text-ink-muted">
-                Story &amp; UE 5.8 Tech unlock in parallel in Stage 1
+                Strict sequential unlock — verify each module to advance
               </span>
             </div>
             <div className="mt-3 space-y-2">

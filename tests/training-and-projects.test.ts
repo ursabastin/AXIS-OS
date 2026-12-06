@@ -10,7 +10,7 @@ import {
   normalizeMoneyStage,
   PROJECT_CATALOG,
 } from "@/data/project-catalog";
-import { computeExecutionMetrics } from "@/lib/logic/money-psychology";
+import { computeExecutionMetrics, getTaskHubSection } from "@/lib/logic/money-psychology";
 import {
   buildNextRecurringDailyTask,
   canModifyDailyTaskWithoutGate,
@@ -119,8 +119,12 @@ describe("Money Hub 7-Project Catalog (Zero Taglines)", () => {
 
     const metrics = computeExecutionMetrics(sampleTasks, "2026-12-06");
     expect(metrics.totalRevenueInr).toBe(2498);
-    expect(metrics.msuDoneToday).toBe(true);
-    expect(metrics.earnerRatioPct).toBe(100);
+    expect(metrics.finishedCount).toBe(2);
+    expect(metrics.runningCount).toBe(0);
+    expect(metrics.plannedCount).toBe(0);
+    expect(getTaskHubSection({ ...sampleTasks[0], stage: "idea" })).toBe("planned");
+    expect(getTaskHubSection({ ...sampleTasks[0], stage: "produce" })).toBe("running");
+    expect(getTaskHubSection({ ...sampleTasks[0], stage: "published" })).toBe("finished");
   });
 });
 
@@ -155,7 +159,7 @@ describe("Daily Tasks Upgrades & Overdue Guard", () => {
       dueAt: "2026-12-06T07:00:00.000Z",
       status: "pending",
       priority: "urgent",
-      category: "physical",
+      category: "health",
       recurrence: "daily",
       subSteps: [{ id: "s1", label: "Log kg in AxisOS", done: true }],
       createdAt: "2026-12-06T06:00:00.000Z",

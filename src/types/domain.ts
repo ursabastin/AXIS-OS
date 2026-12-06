@@ -23,11 +23,7 @@ export interface TrustedDevice {
 export type DailyTaskStatus = "pending" | "done" | "did_not_do";
 export type DailyTaskPriority = "urgent" | "high" | "normal";
 export type DailyTaskRecurrence = "none" | "daily";
-export type DailyTaskCategory =
-  | "general"
-  | "physical"
-  | "gamedev"
-  | MoneyStreamId;
+export type DailyTaskCategory = "general" | "personal" | "family" | "errands" | "health";
 
 export interface DailySubStep {
   id: string;
@@ -71,6 +67,13 @@ export interface MoneyTask {
   id: string;
   streamId: MoneyStreamId;
   title: string;
+  /** Detailed plan / explanation of what this professional task is about */
+  description?: string;
+  /** Optional clean project or client label (e.g. Brain OS, Nest of Picks, or custom) */
+  projectLabel?: string;
+  priority?: DailyTaskPriority;
+  targetOutcome?: string;
+  checklist?: DailySubStep[];
   microFirstStep: string; // <= 2 minute physical action
   stage: MoneyStage;
   actionType: MoneyActionType;

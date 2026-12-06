@@ -3,9 +3,9 @@
 import React, { useEffect } from "react";
 import {
   Activity,
+  Briefcase,
   CheckSquare,
   Cpu,
-  DollarSign,
   FileText,
   Gamepad2,
   LogOut,
@@ -20,8 +20,8 @@ interface DesktopShellProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
   ownerEmail: string;
-  earnerRatioPct: number;
-  msuDoneToday: boolean;
+  runningTaskCount: number;
+  finishedTaskCount: number;
   localVerifierOnline: boolean;
   pendingDailyCount: number;
   onQuickCaptureDaily: () => void;
@@ -32,7 +32,7 @@ interface DesktopShellProps {
 const NAV_ITEMS: { id: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] =
   [
     { id: "today", label: "Daily Tasks", icon: CheckSquare },
-    { id: "money", label: "Money Hub", icon: DollarSign },
+    { id: "money", label: "Task Hub", icon: Briefcase },
     { id: "learn", label: "UE 5.8 Studio", icon: Gamepad2 },
     { id: "physical", label: "Physical", icon: Activity },
     { id: "notes", label: "Quick Notes", icon: FileText },
@@ -43,8 +43,8 @@ export function DesktopShell({
   activeTab,
   onSelectTab,
   ownerEmail,
-  earnerRatioPct,
-  msuDoneToday,
+  runningTaskCount,
+  finishedTaskCount,
   localVerifierOnline,
   pendingDailyCount,
   onQuickCaptureDaily,
@@ -72,7 +72,7 @@ export function DesktopShell({
             <AxisLogo size="sm" />
             <div>
               <div className="text-sm font-bold tracking-tight text-ink-primary">AxisOS</div>
-              <div className="text-[11px] text-ink-muted">Windows Command Center</div>
+              <div className="text-[11px] text-ink-muted">Command Center</div>
             </div>
           </div>
         </div>
@@ -105,6 +105,15 @@ export function DesktopShell({
                     )}
                   >
                     {pendingDailyCount}
+                  </span>
+                ) : item.id === "money" && runningTaskCount > 0 ? (
+                  <span
+                    className={cn(
+                      "rounded-control px-1.5 py-0.5 font-mono text-[11px] font-semibold",
+                      active ? "bg-white/20 text-white" : "bg-accent-money-soft text-accent-money"
+                    )}
+                  >
+                    {runningTaskCount}
                   </span>
                 ) : null}
               </button>
@@ -154,26 +163,19 @@ export function DesktopShell({
             className="flex items-center gap-3 rounded-control border border-border-strong bg-canvas px-3.5 py-1.5 text-xs text-ink-secondary transition hover:border-ink-primary hover:text-ink-primary"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Quick-capture something someone asked you to do...</span>
+            <span>Quick-capture a daily to-do...</span>
             <kbd className="rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink-muted shadow-sm">
               Ctrl+K
             </kbd>
           </button>
 
-          <div className="flex items-center gap-3">
-            <div
-              className={cn(
-                "rounded-control border px-3 py-1 text-xs font-semibold",
-                msuDoneToday
-                  ? "border-emerald-200 bg-accent-money-soft text-accent-money"
-                  : "border-amber-200 bg-accent-alert-soft text-accent-alert"
-              )}
-            >
-              Daily MSU: {msuDoneToday ? "SHIPPED" : "PENDING"}
-            </div>
+          <div className="flex items-center gap-2.5">
             <div className="rounded-control border border-border bg-canvas px-3 py-1 text-xs text-ink-secondary">
-              Earner Ratio:{" "}
-              <strong className="font-mono text-ink-primary">{earnerRatioPct}%</strong>
+              Task Hub:{" "}
+              <strong className="font-mono text-ink-primary">{runningTaskCount} Running</strong>
+            </div>
+            <div className="rounded-control border border-emerald-200 bg-accent-money-soft px-3 py-1 text-xs font-semibold text-accent-money">
+              {finishedTaskCount} Finished
             </div>
           </div>
         </header>

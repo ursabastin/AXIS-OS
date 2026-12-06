@@ -67,11 +67,11 @@ describe("UE 5.8.4 v2.0 Master Curriculum Integrity", () => {
     }
   });
 
-  it("unlocks Stage 1 Technical (S1-01) and Narrative (S1-N1) in parallel on Day 1 and gates Stage 2/3 sequentially", () => {
+  it("unlocks strictly sequentially starting ONLY with S1-01 on Day 1 (S1-N1 Interactive Storytelling locked)", () => {
     const day1 = computeUnlockedModuleIds(UE58_LEARNING_MODULES, {});
     expect(day1.has("S1-01")).toBe(true);
-    expect(day1.has("S1-N1")).toBe(true);
     expect(day1.has("S1-02")).toBe(false);
+    expect(day1.has("S1-N1")).toBe(false);
     expect(day1.has("S1-N2")).toBe(false);
     expect(day1.has("S2-01")).toBe(false);
     expect(day1.has("S3-01")).toBe(false);
@@ -88,27 +88,35 @@ describe("UE 5.8.4 v2.0 Master Curriculum Integrity", () => {
       updatedAt: "2026-12-06T00:00:00.000Z",
     });
 
-    // Verifying S1-01 and S1-N1 unlocks S1-02 and S1-N2 independently
-    const afterFirstTwo = computeUnlockedModuleIds(UE58_LEARNING_MODULES, {
+    // Verifying S1-01 unlocks ONLY S1-02 (S1-N1 stays locked until S1-14 is verified)
+    const afterFirst = computeUnlockedModuleIds(UE58_LEARNING_MODULES, {
       "S1-01": makeVerified("S1-01"),
-      "S1-N1": makeVerified("S1-N1"),
     });
-    expect(afterFirstTwo.has("S1-02")).toBe(true);
-    expect(afterFirstTwo.has("S1-N2")).toBe(true);
-    expect(afterFirstTwo.has("S2-01")).toBe(false);
+    expect(afterFirst.has("S1-02")).toBe(true);
+    expect(afterFirst.has("S1-N1")).toBe(false);
+    expect(afterFirst.has("S2-01")).toBe(false);
 
-    // Verifying all Stage 1 Technical modules unlocks S2-01 (even if Narrative track is still in progress)
+    // Verifying all Stage 1 Technical modules (S1-01..S1-14) unlocks S1-N1 (Interactive Storytelling)
     const s1TechProgress: Record<string, LearningModuleProgress> = {};
     for (const m of UE58_LEARNING_MODULES.filter((x) => x.stageId === "S1" && x.track === "technical")) {
       s1TechProgress[m.id] = makeVerified(m.id);
     }
     const afterS1Tech = computeUnlockedModuleIds(UE58_LEARNING_MODULES, s1TechProgress);
-    expect(afterS1Tech.has("S2-01")).toBe(true);
-    expect(afterS1Tech.has("S2-02")).toBe(false);
-    expect(afterS1Tech.has("S3-01")).toBe(false);
+    expect(afterS1Tech.has("S1-N1")).toBe(true);
+    expect(afterS1Tech.has("S1-N2")).toBe(false);
+    expect(afterS1Tech.has("S2-01")).toBe(false);
 
-    // Verifying all Stage 2 modules unlocks S3-01
-    const s1AndS2Progress: Record<string, LearningModuleProgress> = { ...s1TechProgress };
+    // Verifying all Stage 1 modules (Technical + Narrative) unlocks S2-01
+    const allS1Progress: Record<string, LearningModuleProgress> = {};
+    for (const m of UE58_LEARNING_MODULES.filter((x) => x.stageId === "S1")) {
+      allS1Progress[m.id] = makeVerified(m.id);
+    }
+    const afterS1All = computeUnlockedModuleIds(UE58_LEARNING_MODULES, allS1Progress);
+    expect(afterS1All.has("S2-01")).toBe(true);
+    expect(afterS1All.has("S3-01")).toBe(false);
+
+    // Verifying all Stage 1 + Stage 2 modules unlocks S3-01
+    const s1AndS2Progress: Record<string, LearningModuleProgress> = { ...allS1Progress };
     for (const m of UE58_LEARNING_MODULES.filter((x) => x.stageId === "S2")) {
       s1AndS2Progress[m.id] = makeVerified(m.id);
     }

@@ -10,6 +10,7 @@ import {
   Play,
   RectangleHorizontal,
   RotateCcw,
+  RotateCw,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -23,6 +24,7 @@ interface YTPlayerInstance {
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
+  getPlaybackRate?: () => number;
   setPlaybackRate: (rate: number) => void;
   mute: () => void;
   unMute: () => void;
@@ -60,6 +62,10 @@ declare global {
   interface Window {
     YT?: YTNamespace;
     onYouTubeIframeAPIReady?: () => void;
+    axisAndroid?: {
+      setOrientation?: (mode: "landscape" | "portrait" | "auto") => void;
+      setImmersive?: (enabled: boolean) => void;
+    };
   }
 }
 
@@ -111,6 +117,7 @@ interface YouTubeStrictPlayerProps {
   /** null = full real YouTube video length resolved dynamically via player.getDuration() */
   endSec: number | null;
   initialMaxWatchedSec: number;
+  isMobile?: boolean;
   windowMode?: VideoWindowMode;
   onWindowModeChange?: (mode: VideoWindowMode) => void;
   onProgressSync: (maxWatchedSec: number, watchPct: number, segmentCompleted: boolean) => void;
@@ -125,6 +132,7 @@ export function YouTubeStrictPlayer({
   startSec,
   endSec,
   initialMaxWatchedSec,
+  isMobile = false,
   windowMode: controlledMode,
   onWindowModeChange,
   onProgressSync,
@@ -137,6 +145,7 @@ export function YouTubeStrictPlayer({
   onProgressSyncRef.current = onProgressSync;
 
   const [internalMode, setInternalMode] = useState<VideoWindowMode>("normal");
+  const [mobileLandscape, setMobileLandscape] = useState(false);
   const windowMode = controlledMode ?? internalMode;
 
   const setWindowMode = useCallback(
@@ -155,7 +164,6 @@ export function YouTubeStrictPlayer({
   const [ready, setReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [realDurationSec, setRealDurationSec] = useState<number>(endSec ?? 0);
   const [currentSec, setCurrentSec] = useState<number>(initialMaxRef.current);
   const [maxWatchedSec, setMaxWatchedSec] = useState<number>(initialMaxRef.current);
@@ -185,10 +193,15 @@ export function YouTubeStrictPlayer({
         // Ignore fullscreen exit errors
       });
     }
+    window.axisAndroid?.setImmersive?.(false);
   }, []);
 
   const handleToggleMinimize = () => {
     exitNativeFullscreenIfActive();
+    if (mobileLandscape) {
+      setMobileLandscape(false);
+      window.axisAndroid?.setOrientation?.("auto");
+    }
     setWindowMode(windowMode === "minimized" ? "normal" : "minimized");
   };
 
@@ -200,14 +213,44 @@ export function YouTubeStrictPlayer({
   const handleToggleMaximize = () => {
     if (windowMode === "maximized") {
       exitNativeFullscreenIfActive();
+      if (mobileLandscape) {
+        setMobileLandscape(false);
+        window.axisAndroid?.setOrientation?.("auto");
+      }
       setWindowMode("normal");
       return;
     }
     setWindowMode("maximized");
-    if (wrapperRef.current?.requestFullscreen) {
+    window.axisAndroid?.setImmersive?.(true);
+    if (!window.axisAndroid && wrapperRef.current?.requestFullscreen) {
       void wrapperRef.current.requestFullscreen().catch(() => {
         // Fallback to fixed inset-0 full-window overlay cleanly
       });
+    }
+  };
+
+  const handleToggleMobileOrientation = () => {
+    const nextLandscape = !mobileLandscape;
+    setMobileLandscape(nextLandscape);
+    if (window.axisAndroid?.setOrientation) {
+      window.axisAndroid.setOrientation(nextLandscape ? "landscape" : "portrait");
+      if (nextLandscape && windowMode !== "maximized") {
+        setWindowMode("maximized");
+        window.axisAndroid.setImmersive?.(true);
+      }
+      return;
+    }
+    // Browser Screen Orientation API fallback
+    const orientationApi = screen.orientation as ScreenOrientation & {
+      lock?: (orientation: string) => Promise<void>;
+      unlock?: () => void;
+    };
+    if (nextLandscape && orientationApi?.lock) {
+      void orientationApi.lock("landscape").catch(() => {
+        showNotice("Rotate your phone sideways to view horizontally.");
+      });
+    } else if (!nextLandscape && orientationApi?.unlock) {
+      orientationApi.unlock();
     }
   };
 
@@ -221,8 +264,7 @@ export function YouTubeStrictPlayer({
       }
     };
     const onFullscreenChange = () => {
-      if (!document.fullscreenElement && windowMode === "maximized") {
-        // Keep focus overlay if user only exited OS fullscreen or cleanly return
+      if (!document.fullscreenElement && !window.axisAndroid && windowMode === "maximized") {
         setWindowMode("normal");
       }
     };
@@ -241,8 +283,17 @@ export function YouTubeStrictPlayer({
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prevOverflow;
+      window.axisAndroid?.setImmersive?.(false);
     };
   }, [windowMode]);
+
+  // Reset Android orientation safely on unmount
+  useEffect(() => {
+    return () => {
+      window.axisAndroid?.setImmersive?.(false);
+      window.axisAndroid?.setOrientation?.("auto");
+    };
+  }, []);
 
   // Sync higher Firestore progress without tearing down YT.Player
   useEffect(() => {
@@ -289,8 +340,8 @@ export function YouTubeStrictPlayer({
         if (cancelled) return;
         const playerVars: Record<string, string | number> = {
           autoplay: 0,
-          controls: 0, // Strict anti-skip: hide YouTube's scrub bar
-          disablekb: 1, // Disable keyboard forward jumping
+          controls: 0, // Strict anti-skip: hide YouTube's scrub bar & controls
+          disablekb: 1, // Disable keyboard forward jumping & speed shortcuts
           modestbranding: 1,
           rel: 0,
           fs: 0,
@@ -313,6 +364,7 @@ export function YouTubeStrictPlayer({
             onReady: (e) => {
               if (cancelled) return;
               playerRef.current = e.target;
+              e.target.setPlaybackRate(1);
               const iframe = container.querySelector("iframe");
               if (iframe) {
                 iframe.setAttribute(
@@ -320,6 +372,7 @@ export function YouTubeStrictPlayer({
                   "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 );
                 iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+                iframe.style.pointerEvents = "none";
               }
               const dur = e.target.getDuration?.() ?? 0;
               const resolved = resolveEffectiveEnd(dur);
@@ -333,6 +386,9 @@ export function YouTubeStrictPlayer({
               if (cancelled) return;
               const playing = e.data === YT.PlayerState.PLAYING;
               setIsPlaying(playing);
+              if (playing) {
+                e.target.setPlaybackRate(1);
+              }
 
               const dur = e.target.getDuration?.() ?? 0;
               const resolved = resolveEffectiveEnd(dur);
@@ -401,7 +457,7 @@ export function YouTubeStrictPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moduleId, videoId, startSec, endSec]);
 
-  // 250ms Strict Anti-Skip-Forward Watchdog Loop against REAL video duration
+  // 250ms Strict Anti-Skip & Strict 1x Speed-Lock Watchdog Loop
   useEffect(() => {
     if (!ready) return;
     let tickCounter = 0;
@@ -409,6 +465,12 @@ export function YouTubeStrictPlayer({
     const interval = window.setInterval(() => {
       const player = playerRef.current;
       if (!player) return;
+
+      // Hard-lock playback rate strictly to 1x (zero fast-forward speed hacks)
+      if (player.getPlaybackRate && player.getPlaybackRate() !== 1) {
+        player.setPlaybackRate(1);
+        showNotice("Playback speed is locked to 1x for genuine mastery.");
+      }
 
       const dur = player.getDuration?.() ?? 0;
       const resolvedEnd = resolveEffectiveEnd(dur);
@@ -481,10 +543,11 @@ export function YouTubeStrictPlayer({
 
   const togglePlay = () => {
     const player = playerRef.current;
-    if (!player || !ready) return;
+    if (!player || !ready || embedError) return;
     if (isPlaying) {
       player.pauseVideo();
     } else {
+      player.setPlaybackRate(1);
       player.playVideo();
     }
   };
@@ -514,15 +577,6 @@ export function YouTubeStrictPlayer({
     setCurrentSec(targetSec);
   };
 
-  const cycleSpeed = () => {
-    const player = playerRef.current;
-    if (!player || !ready) return;
-    const rates = [1, 1.25, 1.5];
-    const next = rates[(rates.indexOf(playbackRate) + 1) % rates.length];
-    player.setPlaybackRate(next);
-    setPlaybackRate(next);
-  };
-
   const toggleMute = () => {
     const player = playerRef.current;
     if (!player || !ready) return;
@@ -538,6 +592,10 @@ export function YouTubeStrictPlayer({
   const handlePinNote = () => {
     if (windowMode === "maximized") {
       exitNativeFullscreenIfActive();
+      if (mobileLandscape) {
+        setMobileLandscape(false);
+        window.axisAndroid?.setOrientation?.("auto");
+      }
       setWindowMode("normal");
     }
     onPinNoteAtTimestamp(Math.floor(currentSec));
@@ -555,6 +613,7 @@ export function YouTubeStrictPlayer({
   const isMaximized = windowMode === "maximized";
   const isMinimized = windowMode === "minimized";
   const isExpanded = windowMode === "expanded";
+  const showRotateButton = isMobile || Boolean(typeof window !== "undefined" && window.axisAndroid);
 
   return (
     <div
@@ -566,10 +625,10 @@ export function YouTubeStrictPlayer({
           : "rounded-card border border-border bg-surface shadow-card"
       )}
     >
-      {/* Slim, Non-Distracting Top Title & Window Control Bar (Minimize / Expand / Maximize) */}
+      {/* Slim, Quiet Top Title & Window Control Bar (Min / Expand / Rotate / Max) */}
       <div
         className={cn(
-          "flex h-9 shrink-0 items-center justify-between gap-3 px-3",
+          "flex h-9 shrink-0 items-center justify-between gap-2 px-3",
           isMaximized
             ? "border-b border-white/10 bg-[#141412]/95 text-white/80"
             : "border-b border-border bg-surface text-ink-secondary"
@@ -580,9 +639,7 @@ export function YouTubeStrictPlayer({
             <span
               className={cn(
                 "shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold",
-                isMaximized
-                  ? "bg-white/10 text-white/85"
-                  : "bg-surface-subtle text-ink-primary"
+                isMaximized ? "bg-white/10 text-white/85" : "bg-surface-subtle text-ink-primary"
               )}
             >
               {lessonCode}
@@ -599,6 +656,28 @@ export function YouTubeStrictPlayer({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {showRotateButton ? (
+            <button
+              type="button"
+              onClick={handleToggleMobileOrientation}
+              title={mobileLandscape ? "Switch to vertical (Portrait)" : "Rotate horizontal (Landscape)"}
+              aria-label="Toggle horizontal or vertical orientation"
+              className={cn(
+                "inline-flex items-center gap-1 rounded-control px-2 py-1 text-[11px] font-medium transition",
+                isMaximized
+                  ? mobileLandscape
+                    ? "bg-white/20 text-white"
+                    : "text-white/70 hover:bg-white/10 hover:text-white"
+                  : mobileLandscape
+                    ? "bg-ink-primary text-white"
+                    : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary"
+              )}
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{mobileLandscape ? "Vert" : "Horiz"}</span>
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={handleToggleMinimize}
@@ -617,23 +696,25 @@ export function YouTubeStrictPlayer({
             <span className="hidden sm:inline">{isMinimized ? "Restore" : "Min"}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleToggleExpand}
-            title={isExpanded ? "Standard width" : "Expand video wide (Theater mode)"}
-            aria-label={isExpanded ? "Standard width" : "Expand video wide"}
-            className={cn(
-              "inline-flex items-center gap-1 rounded-control px-2 py-1 text-[11px] font-medium transition",
-              isMaximized
-                ? "text-white/70 hover:bg-white/10 hover:text-white"
-                : isExpanded
-                  ? "bg-ink-primary text-white"
-                  : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary"
-            )}
-          >
-            <RectangleHorizontal className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{isExpanded ? "Normal" : "Expand"}</span>
-          </button>
+          {!isMobile ? (
+            <button
+              type="button"
+              onClick={handleToggleExpand}
+              title={isExpanded ? "Standard width" : "Expand video wide"}
+              aria-label={isExpanded ? "Standard width" : "Expand video wide"}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-control px-2 py-1 text-[11px] font-medium transition",
+                isMaximized
+                  ? "text-white/70 hover:bg-white/10 hover:text-white"
+                  : isExpanded
+                    ? "bg-ink-primary text-white"
+                    : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary"
+              )}
+            >
+              <RectangleHorizontal className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{isExpanded ? "Normal" : "Expand"}</span>
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -657,18 +738,45 @@ export function YouTubeStrictPlayer({
         </div>
       </div>
 
-      {/* Persistent Video Canvas — NEVER unmounted on mode switch so playback never resets */}
+      {/* Persistent Video Canvas — NEVER unmounted on mode switch; blocks YouTube Share/Logo chrome */}
       <div
         className={cn(
-          "relative w-full bg-black",
+          "relative w-full select-none overflow-hidden bg-black",
           isMinimized
-            ? "pointer-events-none h-0 overflow-hidden opacity-0"
+            ? "pointer-events-none h-0 opacity-0"
             : isMaximized
               ? "min-h-0 flex-1"
               : "aspect-video"
         )}
       >
-        <div ref={hostContainerRef} className="h-full w-full" />
+        {/* Iframe itself is non-interactive so hovering/tapping NEVER summons Share or YouTube buttons */}
+        <div ref={hostContainerRef} className="pointer-events-none h-full w-full" />
+
+        {/* Full-canvas AxisOS click/tap shield to toggle Play/Pause cleanly */}
+        {!isMinimized && !embedError ? (
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={isPlaying ? "Pause lesson" : "Play lesson"}
+            className={cn(
+              "absolute inset-0 z-10 flex flex-col items-center justify-center transition-opacity",
+              isPlaying
+                ? "bg-transparent opacity-0"
+                : "bg-[#141412]/88 text-white opacity-100 backdrop-blur-[2px]"
+            )}
+          >
+            {!isPlaying ? (
+              <div className="flex flex-col items-center gap-2.5 px-4 text-center">
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-ink-primary shadow-modal transition hover:scale-105">
+                  <Play className="ml-0.5 h-6 w-6 fill-current" />
+                </span>
+                <span className="max-w-md text-xs font-medium text-white/80">
+                  {ready ? (lessonTitle || "Tap to play lesson") : "Loading lesson..."}
+                </span>
+              </div>
+            ) : null}
+          </button>
+        ) : null}
 
         {toast && !isMinimized ? (
           <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-control border border-border bg-surface/95 px-3 py-1.5 text-xs font-semibold text-ink-primary shadow-modal">
@@ -687,10 +795,10 @@ export function YouTubeStrictPlayer({
         ) : null}
       </div>
 
-      {/* Bottom Anti-Skip Tracking & Playback Controls (Always Present in All Modes) */}
+      {/* Bottom Anti-Skip Tracking & Controls (Strict 1x — No Speed Button, No Share/YT Buttons) */}
       <div
         className={cn(
-          "shrink-0 space-y-2 px-3.5 py-2.5",
+          "shrink-0 space-y-2 px-3 py-2.5",
           isMaximized
             ? "border-t border-white/10 bg-[#141412]/95"
             : "border-t border-border bg-surface"
@@ -744,7 +852,7 @@ export function YouTubeStrictPlayer({
               disabled={!ready}
               onClick={() => rewindBy(10)}
               className={cn(
-                "inline-flex items-center gap-1 rounded-control border px-2.5 py-1.5 text-xs font-medium disabled:opacity-50",
+                "inline-flex items-center gap-1 rounded-control border px-2 py-1.5 text-xs font-medium disabled:opacity-50",
                 isMaximized
                   ? "border-white/15 bg-white/5 text-white/90 hover:bg-white/15"
                   : "border-border-strong bg-canvas text-ink-primary hover:bg-surface-subtle"
@@ -759,27 +867,13 @@ export function YouTubeStrictPlayer({
               disabled={!ready}
               onClick={() => rewindBy(30)}
               className={cn(
-                "hidden items-center gap-1 rounded-control border px-2.5 py-1.5 text-xs font-medium disabled:opacity-50 sm:inline-flex",
+                "hidden items-center gap-1 rounded-control border px-2 py-1.5 text-xs font-medium disabled:opacity-50 sm:inline-flex",
                 isMaximized
                   ? "border-white/15 bg-white/5 text-white/90 hover:bg-white/15"
                   : "border-border-strong bg-canvas text-ink-primary hover:bg-surface-subtle"
               )}
             >
               -30s
-            </button>
-
-            <button
-              type="button"
-              disabled={!ready}
-              onClick={cycleSpeed}
-              className={cn(
-                "rounded-control border px-2.5 py-1.5 font-mono text-xs font-semibold disabled:opacity-50",
-                isMaximized
-                  ? "border-white/15 bg-white/5 text-white/90 hover:bg-white/15"
-                  : "border-border-strong bg-canvas text-ink-primary hover:bg-surface-subtle"
-              )}
-            >
-              {playbackRate}x
             </button>
 
             <button
@@ -801,12 +895,12 @@ export function YouTubeStrictPlayer({
           <div className="flex items-center gap-2">
             <span
               className={cn(
-                "font-mono text-xs",
+                "font-mono text-[11px] sm:text-xs",
                 isMaximized ? "text-white/75" : "text-ink-secondary"
               )}
             >
               {formatSeconds(currentSec)} /{" "}
-              {hasDuration ? formatSeconds(realDurationSec) : "Full Video"}{" "}
+              {hasDuration ? formatSeconds(realDurationSec) : "Full"}{" "}
               <strong className={isMaximized ? "text-indigo-300" : "text-accent-learn"}>
                 ({watchedPct}%)
               </strong>
@@ -816,7 +910,7 @@ export function YouTubeStrictPlayer({
               type="button"
               onClick={handlePinNote}
               className={cn(
-                "inline-flex items-center gap-1 rounded-control border px-2.5 py-1.5 text-xs font-semibold",
+                "inline-flex items-center gap-1 rounded-control border px-2 py-1.5 text-xs font-semibold",
                 isMaximized
                   ? "border-white/15 bg-white/10 text-white hover:bg-white/20"
                   : "border-border-strong bg-surface text-ink-primary hover:bg-surface-subtle"
@@ -825,7 +919,7 @@ export function YouTubeStrictPlayer({
               <BookmarkPlus
                 className={cn("h-3.5 w-3.5", isMaximized ? "text-indigo-300" : "text-accent-learn")}
               />
-              Pin Note
+              <span className="hidden sm:inline">Pin Note</span>
             </button>
           </div>
         </div>
