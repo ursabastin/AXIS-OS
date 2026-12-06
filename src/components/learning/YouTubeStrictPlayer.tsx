@@ -1,5 +1,3 @@
-"use client";
-
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import {
   AlertCircle,
@@ -118,17 +116,19 @@ export function YouTubeStrictPlayer({
 }: YouTubeStrictPlayerProps) {
   const hostContainerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
-  const maxWatchedRef = useRef<number>(Math.max(startSec, initialMaxWatchedSec));
-  const lastSyncedRef = useRef<number>(Math.max(startSec, initialMaxWatchedSec));
+  const onProgressSyncRef = useRef(onProgressSync);
+  onProgressSyncRef.current = onProgressSync;
+
+  const initialMaxRef = useRef(Math.max(startSec, Math.min(endSec, initialMaxWatchedSec)));
+  const maxWatchedRef = useRef<number>(initialMaxRef.current);
+  const lastSyncedRef = useRef<number>(initialMaxRef.current);
 
   const [ready, setReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
-  const [currentSec, setCurrentSec] = useState<number>(Math.max(startSec, initialMaxWatchedSec));
-  const [maxWatchedSec, setMaxWatchedSec] = useState<number>(
-    Math.max(startSec, initialMaxWatchedSec)
-  );
+  const [currentSec, setCurrentSec] = useState<number>(initialMaxRef.current);
+  const [maxWatchedSec, setMaxWatchedSec] = useState<number>(initialMaxRef.current);
   const [toast, setToast] = useState<string | null>(null);
   const [embedError, setEmbedError] = useState<string | null>(null);
 
@@ -139,8 +139,22 @@ export function YouTubeStrictPlayer({
     }, 3000);
   }, []);
 
-  // Reset local refs when switching modules or videos
+  // Keep high-water mark in sync if Firestore hydrates higher progress without resetting playback
   useEffect(() => {
+    const clamped = Math.max(startSec, Math.min(endSec, initialMaxWatchedSec));
+    if (clamped > maxWatchedRef.current) {
+      maxWatchedRef.current = clamped;
+      lastSyncedRef.current = clamped;
+      setMaxWatchedSec(clamped);
+    }
+  }, [initialMaxWatchedSec, startSec, endSec]);
+
+  // Mount YouTube IFrame Player API strictly once per (moduleId, videoId, startSec, endSec)
+  useEffect(() => {
+    let cancelled = false;
+    const container = hostContainerRef.current;
+    if (!container) return;
+
     const baseline = Math.max(startSec, Math.min(endSec, initialMaxWatchedSec));
     maxWatchedRef.current = baseline;
     lastSyncedRef.current = baseline;
@@ -149,41 +163,44 @@ export function YouTubeStrictPlayer({
     setReady(false);
     setIsPlaying(false);
     setEmbedError(null);
-  }, [moduleId, videoId, startSec, endSec, initialMaxWatchedSec]);
-
-  // Mount YouTube IFrame Player API cleanly
-  useEffect(() => {
-    let cancelled = false;
-    const container = hostContainerRef.current;
-    if (!container) return;
 
     container.innerHTML = "";
     const mountNode = document.createElement("div");
-    mountNode.className = "h-full w-full";
+    mountNode.style.width = "100%";
+    mountNode.style.height = "100%";
     container.appendChild(mountNode);
 
-    const resumeAt = Math.max(startSec, Math.min(endSec - 2, maxWatchedRef.current));
+    const resumeAt = Math.max(startSec, Math.min(endSec - 2, baseline));
+    const originParam =
+      window.location.origin && window.location.origin.startsWith("http")
+        ? window.location.origin
+        : undefined;
 
     loadYouTubeIframeApi()
       .then((YT) => {
         if (cancelled) return;
+        const playerVars: Record<string, string | number> = {
+          autoplay: 0,
+          controls: 0, // Strict anti-skip: hide YouTube's scrub bar
+          disablekb: 1, // Disable arrow-key forward jump
+          modestbranding: 1,
+          rel: 0,
+          fs: 0,
+          playsinline: 1,
+          iv_load_policy: 3,
+          enablejsapi: 1,
+          start: Math.floor(resumeAt),
+        };
+        if (originParam) {
+          playerVars.origin = originParam;
+        }
+
         const player = new YT.Player(mountNode, {
           videoId,
           width: "100%",
           height: "100%",
-          host: "https://www.youtube-nocookie.com",
-          playerVars: {
-            autoplay: 0,
-            controls: 0, // Strict anti-skip: disable native scrub bar
-            disablekb: 1, // Disable arrow-key forward jump
-            modestbranding: 1,
-            rel: 0,
-            fs: 0,
-            playsinline: 1,
-            iv_load_policy: 3,
-            enablejsapi: 1,
-            start: Math.floor(resumeAt),
-          },
+          host: "https://www.youtube.com",
+          playerVars,
           events: {
             onReady: (e) => {
               if (cancelled) return;
@@ -205,7 +222,7 @@ export function YouTubeStrictPlayer({
 
               if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.ENDED) {
                 const pct = computeSegmentWatchPct(startSec, endSec, maxWatchedRef.current);
-                onProgressSync(maxWatchedRef.current, pct, pct >= 95);
+                onProgressSyncRef.current(maxWatchedRef.current, pct, pct >= 95);
                 lastSyncedRef.current = maxWatchedRef.current;
               }
             },
@@ -236,7 +253,7 @@ export function YouTubeStrictPlayer({
       cancelled = true;
       const pct = computeSegmentWatchPct(startSec, endSec, maxWatchedRef.current);
       if (maxWatchedRef.current > lastSyncedRef.current) {
-        onProgressSync(maxWatchedRef.current, pct, pct >= 95);
+        onProgressSyncRef.current(maxWatchedRef.current, pct, pct >= 95);
       }
       try {
         playerRef.current?.destroy();
@@ -245,7 +262,9 @@ export function YouTubeStrictPlayer({
       }
       playerRef.current = null;
     };
-  }, [moduleId, videoId, startSec, endSec, onProgressSync]);
+    // Intentionally exclude onProgressSync & initialMaxWatchedSec so Firestore updates never destroy YT.Player
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moduleId, videoId, startSec, endSec]);
 
   // 250ms Strict Anti-Skip-Forward Watchdog Loop
   useEffect(() => {
@@ -293,16 +312,16 @@ export function YouTubeStrictPlayer({
         player.pauseVideo();
         maxWatchedRef.current = endSec;
         setMaxWatchedSec(endSec);
-        onProgressSync(endSec, 100, true);
+        onProgressSyncRef.current(endSec, 100, true);
         lastSyncedRef.current = endSec;
         showNotice("Chapter completed! Hands-on verification task is now unlocked.");
         return;
       }
 
-      // Sync progress to Firestore every ~8 seconds (32 ticks * 250ms)
+      // Sync progress to Firestore every ~8 seconds
       tickCounter += 1;
       if (tickCounter % 32 === 0 && maxWatchedRef.current > lastSyncedRef.current + 1) {
-        onProgressSync(
+        onProgressSyncRef.current(
           maxWatchedRef.current,
           evaluation.watchPct,
           evaluation.segmentCompleted
@@ -312,7 +331,7 @@ export function YouTubeStrictPlayer({
     }, 250);
 
     return () => window.clearInterval(interval);
-  }, [ready, startSec, endSec, onProgressSync, showNotice]);
+  }, [ready, startSec, endSec, showNotice]);
 
   const togglePlay = () => {
     const player = playerRef.current;
@@ -375,25 +394,9 @@ export function YouTubeStrictPlayer({
 
   return (
     <div className="overflow-hidden rounded-card border border-border bg-surface shadow-card">
-      {/* 16:9 Embedded YouTube Frame */}
+      {/* 16:9 Embedded YouTube Frame — direct click plays natively with controls=0 + 250ms anti-skip watchdog */}
       <div className="relative aspect-video w-full bg-gray-950">
         <div ref={hostContainerRef} className="h-full w-full" />
-
-        {/* Transparent Click Shield prevents raw iframe double-click seeking while enabling 1-tap Play/Pause */}
-        {!embedError && (
-          <button
-            type="button"
-            onClick={togglePlay}
-            aria-label={isPlaying ? "Pause lesson video" : "Play lesson video"}
-            className="absolute inset-0 z-10 flex items-center justify-center bg-transparent transition hover:bg-black/5"
-          >
-            {!isPlaying && ready ? (
-              <span className="flex h-14 w-14 items-center justify-center rounded-card bg-surface/95 text-ink-primary shadow-modal">
-                <Play className="ml-0.5 h-6 w-6 fill-current" />
-              </span>
-            ) : null}
-          </button>
-        )}
 
         {/* Anti-Skip Lock Toast */}
         {toast ? (
@@ -416,7 +419,6 @@ export function YouTubeStrictPlayer({
 
       {/* Custom Strict Anti-Skip Control Bar */}
       <div className="space-y-2.5 border-t border-border bg-surface p-3.5">
-        {/* Progress Bar: Watched (Rewindable) vs Locked Ahead */}
         <div
           role="slider"
           aria-label="Lesson progress (rewind only)"
@@ -427,12 +429,10 @@ export function YouTubeStrictPlayer({
           onClick={handleTimelineClick}
           className="group relative h-3 w-full cursor-pointer overflow-hidden rounded-control bg-surface-subtle"
         >
-          {/* Unlocked/Watched Region */}
           <div
             className="absolute inset-y-0 left-0 bg-indigo-200 transition-all"
             style={{ width: `${watchedPct}%` }}
           />
-          {/* Current Playhead */}
           <div
             className="absolute inset-y-0 left-0 bg-accent-learn transition-all"
             style={{ width: `${currentPct}%` }}

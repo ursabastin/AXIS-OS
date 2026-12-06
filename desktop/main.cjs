@@ -59,8 +59,9 @@ function loadRuntimeEnv() {
 }
 
 /**
- * Exact ACCI OS YouTube embed header injection: guarantees embedded YouTube videos
- * play smoothly inside Electron without Error 153 / paused stalls.
+ * Preserve true `http://localhost:47890` Origin/Referer so YouTube's postMessage API
+ * (playVideo / pauseVideo / seekTo / getCurrentTime) matches window.location.origin cleanly.
+ * Only injects a fallback Referer if a request lacks one.
  */
 function configureYouTubeEmbedHeaders() {
   const filter = {
@@ -72,8 +73,9 @@ function configureYouTubeEmbedHeaders() {
   };
   session.defaultSession.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
     const headers = { ...details.requestHeaders };
-    headers["Referer"] = "https://axis-os.app/";
-    headers["Origin"] = "https://axis-os.app";
+    if (!headers["Referer"]) {
+      headers["Referer"] = `http://localhost:${STATIC_PORT}/`;
+    }
     callback({ requestHeaders: headers });
   });
 }
