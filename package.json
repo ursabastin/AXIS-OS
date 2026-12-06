@@ -1,6 +1,6 @@
 {
   "name": "axis-os",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "author": "Richard Sabastin",
   "private": true,
   "main": "desktop/main.cjs",

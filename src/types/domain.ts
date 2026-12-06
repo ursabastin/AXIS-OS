@@ -58,7 +58,35 @@ export interface MoneyTask {
 }
 
 export type LearningStageId = "S1" | "S2" | "S3";
+export type LearningTrackKind = "technical" | "narrative";
+export type LessonKind = "craft" | "hardware" | "ai" | "narrative";
 export type ModuleStatus = "locked" | "watching" | "verifying" | "verified";
+
+export interface ModuleLesson {
+  id: string;
+  kind: LessonKind;
+  label: string;
+  title: string;
+  creator: string;
+  youtubeVideoId: string;
+  startSec: number;
+  /** null = full real YouTube video duration fetched dynamically from player.getDuration() */
+  endSec: number | null;
+  whyItMatters: string;
+}
+
+export interface MasteryGuideSection {
+  heading: string;
+  prose: string[];
+  calloutLabel?: string;
+  calloutBody?: string;
+}
+
+export interface AiDirectionProtocol {
+  aiAutomates: string;
+  humanMustOwn: string;
+  auditChecklist: string[];
+}
 
 export interface HardwareDeepDive {
   subsystem: string;
@@ -70,8 +98,8 @@ export interface HardwareDeepDive {
 
 export interface LocalCheckSpec {
   requiresUe58: boolean;
-  requiredProjectPattern?: string; // e.g., "*.uproject"
-  requiredAssetPatterns?: string[]; // e.g., ["Content/**/*.umap"]
+  requiredProjectPattern?: string;
+  requiredAssetPatterns?: string[];
   requiresPackagedExe?: boolean;
   description: string;
 }
@@ -88,17 +116,18 @@ export interface LearningStage {
 export interface LearningModule {
   id: string;
   stageId: LearningStageId;
+  track: LearningTrackKind;
   order: number;
   chapterLabel: string;
   title: string;
   pillar: string;
-  creator: string;
   summary: string;
-  youtubeVideoId: string;
-  courseTitle: string;
-  startSec: number;
-  /** null = play the full real video duration fetched dynamically from player.getDuration() */
-  endSec: number | null;
+  /** Multi-lesson video stack: Core Craft + Dedicated Hardware + Dedicated AI-Era / Narrative */
+  lessons: ModuleLesson[];
+  /** Book-grade long-form prose handbook embedded inside the module */
+  masteryGuide: MasteryGuideSection[];
+  /** 2026-2029 AI-Era leverage & auditing protocol for this exact discipline */
+  aiProtocol: AiDirectionProtocol;
   hardwareDeepDive: HardwareDeepDive;
   verificationTaskTitle: string;
   verificationTaskInstructions: string;
@@ -107,10 +136,21 @@ export interface LearningModule {
   localCheckSpec: LocalCheckSpec;
 }
 
-export interface LearningModuleProgress {
-  moduleId: string;
+export interface LessonProgressRecord {
   maxWatchedSec: number;
   watchPct: number;
+  completed: boolean;
+  updatedAt: string;
+}
+
+export interface LearningModuleProgress {
+  moduleId: string;
+  /** Legacy single-video fields preserved for backward compatibility */
+  maxWatchedSec: number;
+  watchPct: number;
+  /** Per-lesson anti-skip tracking across multi-lesson modules */
+  lessons?: Record<string, LessonProgressRecord>;
+  guideStudied?: boolean;
   status: ModuleStatus;
   startedAt: string;
   inAppPassed: boolean;

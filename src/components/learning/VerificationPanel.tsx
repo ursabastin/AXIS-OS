@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { LearningModule, LearningModuleProgress } from "@/types/domain";
 import { runInAppLearningVerification } from "@/lib/ai/gemini-client";
+import { evaluateModuleReadiness } from "@/lib/logic/curriculum-engine";
 
 interface VerificationPanelProps {
   module: LearningModule;
@@ -41,7 +42,8 @@ export function VerificationPanel({
   localVerifierOnline,
   onVerificationUpdate,
 }: VerificationPanelProps) {
-  const watchUnlocked = (progress?.watchPct ?? 0) >= 95 || progress?.status === "verified";
+  const readiness = evaluateModuleReadiness(module, progress);
+  const watchUnlocked = readiness.readyForVerification;
   const inAppPassed = Boolean(progress?.inAppPassed);
   const needsLocal = module.localCheckSpec.requiresUe58;
   const localPassed = !needsLocal || Boolean(progress?.localCheckPassed);
@@ -165,12 +167,35 @@ export function VerificationPanel({
       <div className="rounded-card border border-border bg-surface p-4 shadow-card">
         <div className="flex items-center gap-2 text-sm font-semibold text-ink-primary">
           <Lock className="h-4 w-4 text-accent-learn" />
-          Verification Locked Until Video Reaches 95%
+          Verification Locked Until All Module Lessons Complete
         </div>
-        <p className="mt-1 text-xs text-ink-secondary">
-          Current watch progress: <strong className="font-mono">{progress?.watchPct ?? 0}%</strong>.
-          Watch the chapter completely (no forward skipping) to unlock the hands-on UE 5.8 task.
+        <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+          Complete every lesson in this module (no forward skipping) and study the Long-Form
+          Mastery Guide to unlock hands-on verification:
         </p>
+        <div className="mt-3 space-y-2 text-xs">
+          <div className="flex items-center justify-between rounded-control border border-border bg-canvas px-3 py-2">
+            <span className="text-ink-secondary">Video Lessons (&ge;95% each)</span>
+            <span
+              className={`font-mono font-semibold ${
+                readiness.allVideosCompleted ? "text-accent-money" : "text-ink-primary"
+              }`}
+            >
+              {readiness.completedVideoLessons} / {readiness.totalVideoLessons} (
+              {readiness.overallWatchPct}%)
+            </span>
+          </div>
+          <div className="flex items-center justify-between rounded-control border border-border bg-canvas px-3 py-2">
+            <span className="text-ink-secondary">Long-Form Mastery Guide</span>
+            <span
+              className={`font-mono font-semibold ${
+                readiness.guideStudied ? "text-accent-money" : "text-accent-alert"
+              }`}
+            >
+              {readiness.guideStudied ? "STUDIED" : "PENDING"}
+            </span>
+          </div>
+        </div>
       </div>
     );
   }
