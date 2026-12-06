@@ -1,0 +1,18 @@
+{
+  "name": "AxisOS — Personal Execution & UE 5.8 OS",
+  "short_name": "AxisOS",
+  "description": "Private single-owner execution, money anti-inertia, daily accountability, and Unreal Engine 5.8 learning OS.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8F9FA",
+  "theme_color": "#F8F9FA",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

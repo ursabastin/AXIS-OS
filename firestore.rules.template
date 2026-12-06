@@ -1,0 +1,22 @@
+rules_version = '2';
+
+// Rendered locally by `npm run rules:render` using OWNER_UID from .env.local.
+// Never commit the rendered `firestore.rules` file with your personal UID.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isVerifiedOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.uid == "__OWNER_UID__";
+    }
+
+    match /users/{userId}/{document=**} {
+      allow read, write: if isVerifiedOwner() && userId == "__OWNER_UID__";
+    }
+
+    // Explicit deny-all fallback for every other path
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

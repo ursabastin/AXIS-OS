@@ -1,0 +1,239 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useAxisAuth } from "@/context/AxisAuthContext";
+import {
+  createDailyTask,
+  createMoneyTask,
+  createQuickNote,
+  deleteMoneyTask,
+  deleteQuickNote,
+  subscribeDailyTasks,
+  subscribeLearningProgress,
+  subscribeMoneyTasks,
+  subscribePhysicalLogs,
+  subscribeQuickNotes,
+  updateDailyTask,
+  updateMoneyTask,
+  updateQuickNote,
+  upsertLearningProgress,
+  upsertPhysicalDayLog,
+} from "@/lib/firebase/store";
+import { getOverduePendingTasks } from "@/lib/logic/daily-accountability";
+import { computeExecutionMetrics } from "@/lib/logic/money-psychology";
+import type {
+  ActiveTab,
+  DailyTask,
+  LearningModuleProgress,
+  MoneyTask,
+  PhysicalDayLog,
+  QuickNote,
+} from "@/types/domain";
+import { DesktopShell } from "@/components/shells/DesktopShell";
+import { MobileShell } from "@/components/shells/MobileShell";
+import { OverdueAccountabilityModal } from "@/components/accountability/OverdueAccountabilityModal";
+import { DailyTasksWorkspace } from "@/components/accountability/DailyTasksWorkspace";
+import { MoneyExecutionHub } from "@/components/money/MoneyExecutionHub";
+import { LearningStudio } from "@/components/learning/LearningStudio";
+import { PhysicalTracker } from "@/components/physical/PhysicalTracker";
+import { NotesWorkspace } from "@/components/notes/NotesWorkspace";
+import { SecurityDevicesPanel } from "@/components/security/SecurityDevicesPanel";
+import { formatSeconds } from "@/lib/utils";
+
+const LOCAL_VERIFIER_URL =
+  process.env.NEXT_PUBLIC_LOCAL_VERIFIER_URL || "http://127.0.0.1:47891";
+
+export function AxisOsApp() {
+  const { user, signOutOwner } = useAxisAuth();
+  const uid = user?.uid ?? "";
+  const ownerEmail = user?.email ?? "";
+
+  const [isMobile, setIsMobile] = useState(false);
+  const [activeTab, setActiveTab] = useState<ActiveTab>("today");
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [localVerifierOnline, setLocalVerifierOnline] = useState(false);
+
+  const [dailyTasks, setDailyTasks] = useState<DailyTask[]>([]);
+  const [moneyTasks, setMoneyTasks] = useState<MoneyTask[]>([]);
+  const [learningProgress, setLearningProgress] = useState<
+    Record<string, LearningModuleProgress>
+  >({});
+  const [physicalLogs, setPhysicalLogs] = useState<Record<string, PhysicalDayLog>>({});
+  const [notes, setNotes] = useState<QuickNote[]>([]);
+
+  // Viewport detection for dedicated Desktop vs. Mobile shells
+  useEffect(() => {
+    const syncViewport = () => setIsMobile(window.innerWidth < 1024);
+    syncViewport();
+    window.addEventListener("resize", syncViewport);
+    return () => window.removeEventListener("resize", syncViewport);
+  }, []);
+
+  // 30-second clock tick so overdue daily tasks immediately trigger the accountability gate
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Check Windows Local UE 5.8 Verifier bridge status on Desktop
+  useEffect(() => {
+    if (isMobile) return;
+    let cancelled = false;
+    const ping = async () => {
+      try {
+        const res = await fetch(`${LOCAL_VERIFIER_URL}/health`, { method: "GET" });
+        if (!cancelled) setLocalVerifierOnline(res.ok);
+      } catch {
+        if (!cancelled) setLocalVerifierOnline(false);
+      }
+    };
+    void ping();
+    const id = window.setInterval(() => void ping(), 15_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [isMobile]);
+
+  // Real-time Firestore subscriptions strictly scoped to users/{uid}
+  useEffect(() => {
+    if (!uid) return;
+    const unsubs = [
+      subscribeDailyTasks(uid, setDailyTasks),
+      subscribeMoneyTasks(uid, setMoneyTasks),
+      subscribeLearningProgress(uid, setLearningProgress),
+      subscribePhysicalLogs(uid, setPhysicalLogs),
+      subscribeQuickNotes(uid, setNotes),
+    ];
+    return () => {
+      for (const u of unsubs) u();
+    };
+  }, [uid]);
+
+  const overdueTasks = useMemo(
+    () => getOverduePendingTasks(dailyTasks, nowTick),
+    [dailyTasks, nowTick]
+  );
+
+  const moneyMetrics = useMemo(() => computeExecutionMetrics(moneyTasks), [moneyTasks]);
+  const pendingDailyCount = useMemo(
+    () => dailyTasks.filter((t) => t.status === "pending").length,
+    [dailyTasks]
+  );
+
+  const handleQuickCaptureDaily = useCallback(() => {
+    setActiveTab("today");
+  }, []);
+
+  const handleCreateTimestampNote = useCallback(
+    async (moduleId: string, moduleTitle: string, timestampSec: number) => {
+      if (!uid) return;
+      const now = new Date().toISOString();
+      await createQuickNote(uid, {
+        title: `${moduleId} @ ${formatSeconds(timestampSec)}`,
+        contentMd: `### ${moduleTitle}\nPinned at **${formatSeconds(timestampSec)}**\n\n- `,
+        domain: "gamedev",
+        linkedModuleId: moduleId,
+        videoTimestampSec: timestampSec,
+        createdAt: now,
+        updatedAt: now,
+      });
+      setActiveTab("notes");
+    },
+    [uid]
+  );
+
+  const activeView = (
+    <>
+      {activeTab === "today" && (
+        <DailyTasksWorkspace
+          tasks={dailyTasks}
+          isMobile={isMobile}
+          onAddTask={async (task) => {
+            await createDailyTask(uid, task);
+          }}
+          onUpdateTask={(id, patch) => updateDailyTask(uid, id, patch)}
+        />
+      )}
+
+      {activeTab === "money" && (
+        <MoneyExecutionHub
+          tasks={moneyTasks}
+          isMobile={isMobile}
+          onCreateTask={async (task) => {
+            await createMoneyTask(uid, task);
+          }}
+          onUpdateTask={(id, patch) => updateMoneyTask(uid, id, patch)}
+          onDeleteTask={(id) => deleteMoneyTask(uid, id)}
+        />
+      )}
+
+      {activeTab === "learn" && (
+        <LearningStudio
+          progressMap={learningProgress}
+          isMobile={isMobile}
+          localVerifierUrl={LOCAL_VERIFIER_URL}
+          localVerifierOnline={localVerifierOnline}
+          onUpsertProgress={(modId, patch) => upsertLearningProgress(uid, modId, patch)}
+          onCreateTimestampNote={handleCreateTimestampNote}
+        />
+      )}
+
+      {activeTab === "physical" && (
+        <PhysicalTracker
+          logs={physicalLogs}
+          onSaveDayLog={(log) => upsertPhysicalDayLog(uid, log)}
+        />
+      )}
+
+      {activeTab === "notes" && (
+        <NotesWorkspace
+          notes={notes}
+          isMobile={isMobile}
+          onCreateNote={(note) => createQuickNote(uid, note)}
+          onUpdateNote={(id, patch) => updateQuickNote(uid, id, patch)}
+          onDeleteNote={(id) => deleteQuickNote(uid, id)}
+        />
+      )}
+
+      {activeTab === "security" && <SecurityDevicesPanel ownerEmail={ownerEmail} />}
+    </>
+  );
+
+  return (
+    <>
+      {isMobile ? (
+        <MobileShell
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          msuDoneToday={moneyMetrics.msuDoneToday}
+          pendingDailyCount={pendingDailyCount}
+          onQuickCaptureDaily={handleQuickCaptureDaily}
+          onSignOut={signOutOwner}
+        >
+          {activeView}
+        </MobileShell>
+      ) : (
+        <DesktopShell
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          ownerEmail={ownerEmail}
+          earnerRatioPct={moneyMetrics.earnerRatioPct}
+          msuDoneToday={moneyMetrics.msuDoneToday}
+          localVerifierOnline={localVerifierOnline}
+          pendingDailyCount={pendingDailyCount}
+          onQuickCaptureDaily={handleQuickCaptureDaily}
+          onSignOut={signOutOwner}
+        >
+          {activeView}
+        </DesktopShell>
+      )}
+
+      {/* Global Non-Dismissable Overdue Accountability Gate */}
+      <OverdueAccountabilityModal
+        overdueTasks={overdueTasks}
+        onResolveTask={(taskId, patch) => updateDailyTask(uid, taskId, patch)}
+      />
+    </>
+  );
+}

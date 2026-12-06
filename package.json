@@ -1,0 +1,45 @@
+{
+  "name": "axis-os",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private Single-Owner Personal Execution, Behavioral Psychology & Solo Game-Dev (UE 5.8) OS",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "rules:render": "node scripts/deploy-rules.mjs --render-only",
+    "rules:deploy": "node scripts/deploy-rules.mjs",
+    "verifier:dev": "tsx local-verifier/server.ts",
+    "security:scan": "node scripts/secret-scan.mjs"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "clsx": "^2.1.1",
+    "firebase": "^11.4.0",
+    "firebase-admin": "^13.2.0",
+    "lucide-react": "^0.475.0",
+    "next": "^15.2.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tailwind-merge": "^3.0.2",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "@types/node": "^22.13.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "autoprefixer": "^10.4.20",
+    "eslint": "^9.22.0",
+    "eslint-config-next": "^15.2.4",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.8"
+  }
+}
