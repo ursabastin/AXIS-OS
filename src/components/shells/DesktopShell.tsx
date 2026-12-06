@@ -13,6 +13,7 @@ import {
   Shield,
 } from "lucide-react";
 import type { ActiveTab } from "@/types/domain";
+import { AxisLogo } from "@/components/brand/AxisLogo";
 import { cn } from "@/lib/utils";
 
 interface DesktopShellProps {
@@ -68,11 +69,9 @@ export function DesktopShell({
       <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-border bg-surface">
         <div className="border-b border-border px-4 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-control bg-ink-primary font-mono text-xs font-bold text-white">
-              AX
-            </div>
+            <AxisLogo size="sm" />
             <div>
-              <div className="text-sm font-semibold text-ink-primary">AxisOS v1.0</div>
+              <div className="text-sm font-bold tracking-tight text-ink-primary">AxisOS</div>
               <div className="text-[11px] text-ink-muted">Windows Command Center</div>
             </div>
           </div>

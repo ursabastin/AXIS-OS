@@ -12,6 +12,7 @@ import {
   Shield,
 } from "lucide-react";
 import type { ActiveTab } from "@/types/domain";
+import { AxisLogo } from "@/components/brand/AxisLogo";
 import { cn } from "@/lib/utils";
 
 interface MobileShellProps {
@@ -40,10 +41,8 @@ export function MobileShell({
       {/* Compact Sticky Mobile Header */}
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface/95 px-4 py-3 backdrop-blur-sm">
         <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-control bg-ink-primary font-mono text-[11px] font-bold text-white">
-            AX
-          </div>
-          <span className="text-sm font-semibold text-ink-primary">AxisOS</span>
+          <AxisLogo size="sm" />
+          <span className="text-sm font-bold tracking-tight text-ink-primary">AxisOS</span>
         </div>
 
         <div className="flex items-center gap-2">

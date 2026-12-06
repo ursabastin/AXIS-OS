@@ -5,9 +5,10 @@
 @layer base {
   html,
   body {
-    background-color: #f8f9fa;
-    color: #111827;
+    background-color: #faf9f7;
+    color: #1c1c1a;
     color-scheme: light;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -19,14 +20,14 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #f8f9fa;
+  background: #faf9f7;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d1d5db;
+  background: #d4d1c9;
   border-radius: 8px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #9ca3af;
+  background: #a8a29e;
 }

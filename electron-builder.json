@@ -7,15 +7,28 @@
   "files": [
     "dist/**/*",
     "desktop/**/*",
+    "build/icon.png",
     "package.json"
   ],
-  "compression": "store",
+  "compression": "normal",
   "win": {
+    "icon": "build/icon.ico",
     "target": [
       {
-        "target": "dir",
+        "target": "nsis",
         "arch": ["x64"]
       }
     ]
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "AxisOS",
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico",
+    "artifactName": "AxisOS-Setup-${version}.exe"
   }
 }

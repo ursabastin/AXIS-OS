@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { CheckCircle2, LogIn, ShieldAlert } from "lucide-react";
 import { GoogleAuthProvider, signInWithPopup } from "firebase/auth";
 import { getFirebaseClient } from "@/lib/firebase/client";
+import { AxisLogo } from "@/components/brand/AxisLogo";
 
 /**
  * Opened inside the user's real Chrome/Edge browser by Electron (`desktop/main.cjs`)
@@ -57,11 +58,11 @@ export function DesktopAuthBridgePage({ nonce }: { nonce: string }) {
     <div className="flex min-h-screen items-center justify-center bg-canvas p-6">
       <div className="w-full max-w-md rounded-card border border-border bg-surface p-7 shadow-card">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-control bg-ink-primary font-mono text-xs font-bold text-white">
-            AX
-          </div>
+          <AxisLogo size="md" />
           <div>
-            <h1 className="text-lg font-semibold text-ink-primary">AxisOS Desktop Sign-In</h1>
+            <h1 className="text-lg font-bold tracking-tight text-ink-primary">
+              AxisOS Desktop Sign-In
+            </h1>
             <p className="text-xs text-ink-secondary">
               Secure system-browser Google authentication
             </p>

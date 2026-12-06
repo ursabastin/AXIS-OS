@@ -1,6 +1,7 @@
 {
   "name": "axis-os",
-  "version": "1.1.0",
+  "version": "1.2.0",
+  "author": "Richard Sabastin",
   "private": true,
   "main": "desktop/main.cjs",
   "description": "Offline-First Private Single-Owner Personal Execution, Behavioral Psychology & Solo Game-Dev (UE 5.8) OS",
@@ -43,6 +44,7 @@
     "eslint-plugin-react-hooks": "^5.1.0",
     "globals": "^16.0.0",
     "postcss": "^8.5.3",
+    "sharp": "^0.35.6",
     "tailwindcss": "^3.4.17",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",

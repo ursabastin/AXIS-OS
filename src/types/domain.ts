@@ -57,8 +57,16 @@ export interface MoneyTask {
   updatedAt: string;
 }
 
-export type LearningLevelId = "L0" | "L1" | "L2" | "L3" | "L4" | "L5" | "L6";
+export type LearningStageId = "S1" | "S2" | "S3";
 export type ModuleStatus = "locked" | "watching" | "verifying" | "verified";
+
+export interface HardwareDeepDive {
+  subsystem: string;
+  title: string;
+  explanation: string;
+  keyMechanics: string[];
+  bottleneckRule: string;
+}
 
 export interface LocalCheckSpec {
   requiresUe58: boolean;
@@ -68,17 +76,30 @@ export interface LocalCheckSpec {
   description: string;
 }
 
+export interface LearningStage {
+  id: LearningStageId;
+  order: number;
+  badge: string;
+  title: string;
+  subtitle: string;
+  outcome: string;
+}
+
 export interface LearningModule {
   id: string;
-  levelId: LearningLevelId;
+  stageId: LearningStageId;
   order: number;
+  chapterLabel: string;
   title: string;
   pillar: string;
+  creator: string;
   summary: string;
   youtubeVideoId: string;
   courseTitle: string;
   startSec: number;
-  endSec: number;
+  /** null = play the full real video duration fetched dynamically from player.getDuration() */
+  endSec: number | null;
+  hardwareDeepDive: HardwareDeepDive;
   verificationTaskTitle: string;
   verificationTaskInstructions: string;
   verificationRubric: string;
@@ -99,14 +120,6 @@ export interface LearningModuleProgress {
   localReceiptHash?: string;
   verifiedAt?: string;
   updatedAt: string;
-}
-
-export interface LearningLevel {
-  id: LearningLevelId;
-  order: number;
-  title: string;
-  subtitle: string;
-  disciplineTags: string[];
 }
 
 export interface PhysicalActivityItem {

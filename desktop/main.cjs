@@ -207,8 +207,9 @@ async function createWindow() {
     height: 880,
     minWidth: 1024,
     minHeight: 700,
-    title: "AxisOS — Personal Execution & UE 5.8 Learning OS",
-    backgroundColor: "#F8F9FA",
+    title: "AxisOS — Personal Execution & UE 5.8 Mastery OS",
+    backgroundColor: "#FAF9F7",
+    icon: path.join(__dirname, "..", "build", "icon.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,

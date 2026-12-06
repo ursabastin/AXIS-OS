@@ -50,14 +50,14 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Light Theme status bar matching AxisOS (#F8F9FA)
-        getWindow().setStatusBarColor(Color.parseColor("#F8F9FA"));
+        // Editorial Off-White status bar matching AxisOS (#FAF9F7)
+        getWindow().setStatusBarColor(Color.parseColor("#FAF9F7"));
         WindowInsetsControllerCompat insets =
                 WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         insets.setAppearanceLightStatusBars(true);
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#F8F9FA"));
+        webView.setBackgroundColor(Color.parseColor("#FAF9F7"));
         setContentView(webView);
 
         WebSettings settings = webView.getSettings();

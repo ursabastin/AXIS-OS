@@ -1,8 +1,9 @@
 "use client";
 
 import React from "react";
-import { Lock, LogIn, ShieldAlert, Wrench } from "lucide-react";
+import { LogIn, ShieldAlert, Wrench } from "lucide-react";
 import { useAxisAuth } from "@/context/AxisAuthContext";
+import { AxisLogo } from "@/components/brand/AxisLogo";
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const { status, errorMessage, missingEnvKeys, signInWithGoogle } = useAxisAuth();
@@ -80,14 +81,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-canvas p-6">
       <div className="w-full max-w-md rounded-card border border-border bg-surface p-7 shadow-card">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-control bg-ink-primary text-white">
-            <Lock className="h-5 w-5" />
-          </div>
+        <div className="flex items-center gap-3.5">
+          <AxisLogo size="lg" />
           <div>
-            <h1 className="text-xl font-semibold text-ink-primary">AxisOS v1.0</h1>
+            <h1 className="text-xl font-bold tracking-tight text-ink-primary">AxisOS</h1>
             <p className="text-xs text-ink-secondary">
-              Private Single-Owner Execution &amp; UE 5.8 Learning OS
+              Private Single-Owner Execution &amp; UE 5.8 Mastery OS
             </p>
           </div>
         </div>
