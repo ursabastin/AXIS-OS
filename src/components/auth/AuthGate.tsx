@@ -92,11 +92,13 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {status === "blocked" && errorMessage ? (
+        {errorMessage ? (
           <div className="mt-5 flex items-start gap-2.5 rounded-control border border-red-200 bg-accent-danger-soft p-3.5 text-xs text-accent-danger">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
             <div>
-              <div className="font-semibold">Access Blocked</div>
+              <div className="font-semibold">
+                {status === "blocked" ? "Access Blocked" : "Sign-In Notice"}
+              </div>
               <p className="mt-0.5 text-red-700">{errorMessage}</p>
             </div>
           </div>

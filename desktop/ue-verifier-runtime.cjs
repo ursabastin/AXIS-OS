@@ -169,7 +169,7 @@ function startEmbeddedUeVerifier(envMap) {
     const allowedOrigin =
       origin && (origin.startsWith("http://localhost:") || origin.startsWith("http://127.0.0.1:"))
         ? origin
-        : "http://127.0.0.1:3478";
+        : "http://localhost:3478";
     res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Local-Verifier-Token");

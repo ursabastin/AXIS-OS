@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, shell } = require("electron");
+const { app, BrowserWindow, dialog, session, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -133,8 +133,16 @@ async function createWindow() {
   verifierServer = startEmbeddedUeVerifier(runtimeEnv);
   log("Embedded UE 5.8 Verifier started on 127.0.0.1:47891.");
 
+  // Strip Electron/AxisOS tokens from User-Agent so Google OAuth accepts the popup cleanly
+  const cleanUa = session.defaultSession
+    .getUserAgent()
+    .replace(/\s*Electron\/\S+/g, "")
+    .replace(/\s*AxisOS\/\S+/g, "");
+  session.defaultSession.setUserAgent(cleanUa);
+
+  // Use localhost (authorized by Firebase Auth by default, unlike 127.0.0.1)
   const targetUrl =
-    runtimeEnv.AXIS_OS_DESKTOP_URL || `http://127.0.0.1:${INTERNAL_PORT}`;
+    runtimeEnv.AXIS_OS_DESKTOP_URL || `http://localhost:${INTERNAL_PORT}`;
 
   if (!runtimeEnv.AXIS_OS_DESKTOP_URL) {
     await startNextServer(runtimeEnv);
@@ -155,14 +163,20 @@ async function createWindow() {
     },
   });
 
-  // Allow Firebase Google OAuth popups in-app; open unrelated external links in default browser
+  // Allow Firebase Google OAuth popups (starts with about:blank -> firebaseapp.com -> accounts.google.com)
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (
+    const isAuthPopup =
+      !url ||
+      url === "about:blank" ||
       url.startsWith("https://accounts.google.com") ||
-      url.includes(".firebaseapp.com/__/auth/") ||
+      url.startsWith("https://accounts.youtube.com") ||
+      url.startsWith("https://apis.google.com") ||
+      url.includes(".firebaseapp.com") ||
       url.startsWith("http://127.0.0.1:") ||
-      url.startsWith("http://localhost:")
-    ) {
+      url.startsWith("http://localhost:");
+
+    if (isAuthPopup) {
+      log(`Allowing in-app auth popup: ${url || "about:blank"}`);
       return {
         action: "allow",
         overrideBrowserWindowOptions: {
@@ -170,6 +184,10 @@ async function createWindow() {
           height: 680,
           autoHideMenuBar: true,
           backgroundColor: "#FFFFFF",
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+          },
         },
       };
     }
