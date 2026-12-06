@@ -42,8 +42,11 @@ for (const base of ["firestore.rules", "storage.rules"]) {
 }
 
 if (!process.argv.includes("--render-only")) {
-  console.log("Deploying rules via npx firebase-tools@latest...");
-  execSync("npx firebase-tools@latest deploy --only firestore:rules,storage", {
+  const onlyTarget = process.argv.includes("--with-storage")
+    ? "firestore:rules,storage"
+    : "firestore:rules";
+  console.log(`Deploying ${onlyTarget} via npx firebase-tools@latest...`);
+  execSync(`npx -y firebase-tools@latest deploy --only ${onlyTarget}`, {
     stdio: "inherit",
   });
 }

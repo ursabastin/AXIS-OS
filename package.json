@@ -2,6 +2,7 @@
   "name": "axis-os",
   "version": "1.0.0",
   "private": true,
+  "main": "desktop/main.cjs",
   "description": "Private Single-Owner Personal Execution, Behavioral Psychology & Solo Game-Dev (UE 5.8) OS",
   "scripts": {
     "dev": "next dev",
@@ -14,9 +15,14 @@
     "rules:render": "node scripts/deploy-rules.mjs --render-only",
     "rules:deploy": "node scripts/deploy-rules.mjs",
     "verifier:dev": "tsx local-verifier/server.ts",
+    "desktop:prepare": "node scripts/prepare-desktop-standalone.mjs",
+    "build:win": "npm run build && npm run desktop:prepare && npx electron-builder --win --config electron-builder.json",
+    "build:android": "node -e \"const fs=require('fs');fs.mkdirSync('android/app/src/main/assets/public',{recursive:true});fs.copyFileSync('mobile-shell/index.html','android/app/src/main/assets/public/index.html')\" && cd android && gradlew.bat assembleDebug",
     "security:scan": "node scripts/secret-scan.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/core": "^9.1.0",
     "@google/genai": "^1.0.0",
     "clsx": "^2.1.1",
     "firebase": "^11.4.0",
@@ -29,11 +35,14 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.1.0",
     "@eslint/js": "^9.22.0",
     "@types/node": "^22.13.0",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "autoprefixer": "^10.4.20",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.22.0",
     "eslint-config-next": "^15.2.4",
     "postcss": "^8.5.3",

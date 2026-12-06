@@ -1,0 +1,27 @@
+{
+  "appId": "com.ursabastin.axisos.desktop",
+  "productName": "AxisOS",
+  "directories": {
+    "output": "dist-desktop"
+  },
+  "files": [
+    "desktop/**/*",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": ".next/standalone",
+      "to": "standalone",
+      "filter": ["**/*", "!.env*"]
+    }
+  ],
+  "compression": "store",
+  "win": {
+    "target": [
+      {
+        "target": "dir",
+        "arch": ["x64"]
+      }
+    ]
+  }
+}

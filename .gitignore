@@ -31,6 +31,13 @@ storage.rules
 local-verifier/.local-token
 local-verifier/*.log
 
+# Native Desktop (.exe) & Mobile (.apk) build artifacts
+dist-desktop/
+dist-android/
+android/app/build/
+android/.gradle/
+android/local.properties
+
 # IDE & OS
 .DS_Store
 Thumbs.db
