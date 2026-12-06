@@ -6,18 +6,21 @@ import {
   createDailyTask,
   createMoneyTask,
   createQuickNote,
+  deleteDailyTask,
   deleteMoneyTask,
   deleteQuickNote,
   subscribeDailyTasks,
   subscribeLearningProgress,
   subscribeMoneyTasks,
   subscribePhysicalLogs,
+  subscribePhysicalProfile,
   subscribeQuickNotes,
   updateDailyTask,
   updateMoneyTask,
   updateQuickNote,
   upsertLearningProgress,
   upsertPhysicalDayLog,
+  upsertPhysicalProfile,
 } from "@/lib/firebase/store";
 import { getOverduePendingTasks } from "@/lib/logic/daily-accountability";
 import { computeExecutionMetrics } from "@/lib/logic/money-psychology";
@@ -27,6 +30,7 @@ import type {
   LearningModuleProgress,
   MoneyTask,
   PhysicalDayLog,
+  PhysicalProfile,
   QuickNote,
 } from "@/types/domain";
 import { DesktopShell } from "@/components/shells/DesktopShell";
@@ -57,6 +61,7 @@ export function AxisOsApp() {
   const [learningProgress, setLearningProgress] = useState<
     Record<string, LearningModuleProgress>
   >({});
+  const [physicalProfile, setPhysicalProfile] = useState<PhysicalProfile | null>(null);
   const [physicalLogs, setPhysicalLogs] = useState<Record<string, PhysicalDayLog>>({});
   const [notes, setNotes] = useState<QuickNote[]>([]);
 
@@ -106,6 +111,7 @@ export function AxisOsApp() {
       subscribeDailyTasks(uid, setDailyTasks),
       subscribeMoneyTasks(uid, setMoneyTasks),
       subscribeLearningProgress(uid, setLearningProgress),
+      subscribePhysicalProfile(uid, setPhysicalProfile),
       subscribePhysicalLogs(uid, setPhysicalLogs),
       subscribeQuickNotes(uid, setNotes),
     ];
@@ -157,6 +163,7 @@ export function AxisOsApp() {
             await createDailyTask(uid, task);
           }}
           onUpdateTask={(id, patch) => updateDailyTask(uid, id, patch)}
+          onDeleteTask={(id) => deleteDailyTask(uid, id)}
         />
       )}
 
@@ -185,7 +192,9 @@ export function AxisOsApp() {
 
       {activeTab === "physical" && (
         <PhysicalTracker
+          profile={physicalProfile}
           logs={physicalLogs}
+          onSaveProfile={(patch) => upsertPhysicalProfile(uid, patch)}
           onSaveDayLog={(log) => upsertPhysicalDayLog(uid, log)}
         />
       )}

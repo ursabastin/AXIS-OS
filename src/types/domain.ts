@@ -21,6 +21,19 @@ export interface TrustedDevice {
 }
 
 export type DailyTaskStatus = "pending" | "done" | "did_not_do";
+export type DailyTaskPriority = "urgent" | "high" | "normal";
+export type DailyTaskRecurrence = "none" | "daily";
+export type DailyTaskCategory =
+  | "general"
+  | "physical"
+  | "gamedev"
+  | MoneyStreamId;
+
+export interface DailySubStep {
+  id: string;
+  label: string;
+  done: boolean;
+}
 
 export interface DailyTask {
   id: string;
@@ -29,13 +42,25 @@ export interface DailyTask {
   notes?: string;
   dueAt: string; // ISO string
   status: DailyTaskStatus;
+  priority?: DailyTaskPriority;
+  category?: DailyTaskCategory;
+  recurrence?: DailyTaskRecurrence;
+  subSteps?: DailySubStep[];
   missedReason?: string;
   signedAt?: string;
   completedAt?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
-export type MoneyStreamId = "brain-os-social" | "nestofpicks";
+export type MoneyStreamId =
+  | "brain-os-social"
+  | "nestofpicks"
+  | "automation"
+  | "ursabastin"
+  | "omniflow-pro"
+  | "side-hustle"
+  | "elec";
 
 export type BrainOsStage = "idea" | "script" | "produce" | "published";
 export type NestOfPicksStage = "todo" | "in_progress" | "done";
@@ -51,6 +76,8 @@ export interface MoneyTask {
   actionType: MoneyActionType;
   subSteps?: string[];
   ignitionMinutesCompleted: number;
+  revenueInr?: number;
+  blueprintId?: string;
   dueAt?: string;
   completedAt?: string;
   createdAt: string;
@@ -162,6 +189,38 @@ export interface LearningModuleProgress {
   updatedAt: string;
 }
 
+export type TrainingMode = "calisthenics" | "gym";
+export type DaySessionType = "calisthenics" | "gym" | "cycling" | "mobility" | "rest";
+
+export interface PhysicalProfile {
+  heightCm: number;
+  startWeightKg: number;
+  currentWeightKg: number;
+  targetWeightKg: number;
+  trainingMode: TrainingMode;
+  gymStartedAt?: string;
+  updatedAt: string;
+}
+
+export interface ExerciseSetLog {
+  id: string;
+  name: string;
+  targetSets: number;
+  targetReps: string;
+  completedSets: number;
+  repsDone?: string;
+  weightKg?: number;
+  completed: boolean;
+  notes?: string;
+}
+
+export interface NutritionChecks {
+  leanSurplusHit: boolean;
+  proteinTargetHit: boolean;
+  water3L: boolean;
+  sleep7Plus: boolean;
+}
+
 export interface PhysicalActivityItem {
   id: string;
   label: string;
@@ -173,6 +232,16 @@ export interface PhysicalDayLog {
   dateKey: string; // YYYY-MM-DD
   activities: PhysicalActivityItem[];
   energyScore: number; // 1..5
+  sessionType?: DaySessionType;
+  trainingModeUsed?: TrainingMode;
+  exercises?: ExerciseSetLog[];
+  cyclingMinutes?: number;
+  cyclingKm?: number;
+  cyclingCompleted?: boolean;
+  weightKg?: number;
+  caloriesLogged?: number;
+  proteinLoggedG?: number;
+  nutritionChecks?: NutritionChecks;
   notes?: string;
   updatedAt: string;
 }

@@ -6,6 +6,7 @@ export interface ExecutionMetrics {
   builderCompleted: number;
   earnerRatioPct: number;
   msuDoneToday: boolean;
+  totalRevenueInr: number;
   diagnosisLabel: string;
 }
 
@@ -14,8 +15,8 @@ export function isMoneyTaskShipped(task: MoneyTask): boolean {
 }
 
 /**
- * Calculates Builder vs. Earner ratio and Daily Minimum Shipped Unit (MSU)
- * to expose "Productive Procrastination" gently and clearly.
+ * Calculates Builder vs. Earner ratio, Daily Minimum Shipped Unit (MSU),
+ * and logged INR revenue across all projects to expose Builder's Procrastination cleanly.
  */
 export function computeExecutionMetrics(
   tasks: MoneyTask[],
@@ -24,9 +25,13 @@ export function computeExecutionMetrics(
   let earnerCompleted = 0;
   let builderCompleted = 0;
   let msuDoneToday = false;
+  let totalRevenueInr = 0;
 
   for (const task of tasks) {
     if (!isMoneyTaskShipped(task)) continue;
+    if (typeof task.revenueInr === "number" && Number.isFinite(task.revenueInr) && task.revenueInr > 0) {
+      totalRevenueInr += task.revenueInr;
+    }
     if (task.actionType === "earner") {
       earnerCompleted += 1;
       if (task.completedAt && task.completedAt.startsWith(todayDateKey)) {
@@ -56,6 +61,7 @@ export function computeExecutionMetrics(
     builderCompleted,
     earnerRatioPct,
     msuDoneToday,
+    totalRevenueInr: Math.round(totalRevenueInr),
     diagnosisLabel,
   };
 }

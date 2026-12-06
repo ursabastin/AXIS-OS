@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import type { MoneyStreamId } from "@/types/domain";
+import { getProjectName } from "@/data/project-catalog";
 
 const GEMINI_KEY_STORAGE = "axis_os_byok_gemini_key_v1";
 const GEMINI_MODEL_DEFAULT = "gemini-2.5-flash";
@@ -26,23 +27,13 @@ export interface FrictionBreakerOutput {
 }
 
 function buildFrictionFallback(title: string, streamId: MoneyStreamId): FrictionBreakerOutput {
-  if (streamId === "brain-os-social") {
-    return {
-      microFirstStep: `Open Brain OS notes and write ONE messy 1-sentence hook for "${title}".`,
-      steps: [
-        `Minute 1-5: Draft 3 raw bullets on the exact pain point Brain OS solves for "${title}".`,
-        "Minute 6-10: Capture a 30-second rough screen demo or 1 crisp slide (skip perfectionism).",
-        "Minute 11-15: Write a 2-line caption with 1 clear CTA and hit Publish or Schedule.",
-      ],
-      source: "fallback",
-    };
-  }
+  const projectName = getProjectName(streamId);
   return {
-    microFirstStep: `Open your workspace for "${title}" and finish the smallest 2-minute physical sub-action.`,
+    microFirstStep: `Open ${projectName} and finish ONE tiny 2-minute physical sub-action for "${title}".`,
     steps: [
-      `Minute 1-5: Write the exact single deliverable that makes "${title}" complete today.`,
-      "Minute 6-10: Build the rough first version without refactoring or over-polishing.",
-      "Minute 11-15: Ship/publish the deliverable and check it off.",
+      `Minute 1-5: Define the smallest concrete output that moves "${title}" forward in ${projectName}.`,
+      "Minute 6-10: Produce the rough first version without refactoring or over-polishing.",
+      "Minute 11-15: Ship, commit, or publish the deliverable and mark it done.",
     ],
     source: "fallback",
   };
@@ -61,7 +52,7 @@ export async function runFrictionBreaker(input: {
   try {
     const ai = new GoogleGenAI({ apiKey });
     const prompt = `You are a behavioral psychology & execution coach helping a solo builder overcome "Builder's Procrastination" (they build systems easily but stall at publishing/earning).
-Stream: ${input.streamId === "brain-os-social" ? "Brain OS Social Media Content" : "NestOfPicks standalone execution task"}
+Stream: ${getProjectName(input.streamId)}
 Stalled Task: "${input.title}"
 Current first step: "${input.microFirstStep ?? "none"}"
 
